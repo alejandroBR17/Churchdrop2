@@ -1,3 +1,5 @@
+import {useDialogFocus} from '../hooks/useDialogFocus';
+import {useDialogEscape} from '../hooks/useDialogEscape';
 import {useBodyScrollLock} from '../hooks/useBodyScrollLock';
 import React, { useState, useEffect } from 'react';
 import { X, Edit3, Loader2 } from 'lucide-react';
@@ -23,6 +25,8 @@ export const RenameModal: React.FC<RenameModalProps> = ({
     setNewName(item?.name || '');
   }, [item]);
   useBodyScrollLock(Boolean(item));
+  const dialogRef = useDialogFocus<HTMLDivElement>(Boolean(item));
+  useDialogEscape(Boolean(item), ()=>{if(!loading)onClose()});
   if (!item) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -45,7 +49,7 @@ export const RenameModal: React.FC<RenameModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div role="dialog" aria-modal="true" aria-label="Renomear Arquivo" className="workspace-dialog relative w-full max-w-md bg-white dark:bg-neutral-900 rounded-3xl shadow-2xl border border-neutral-200/80 dark:border-neutral-800/80 overflow-hidden flex flex-col">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Renomear Arquivo" className="workspace-dialog relative w-full max-w-md bg-white dark:bg-neutral-900 rounded-3xl shadow-2xl border border-neutral-200/80 dark:border-neutral-800/80 overflow-hidden flex flex-col">
         
         {/* Header */}
         <div className="p-5 border-b border-neutral-100 dark:border-neutral-800/80 flex items-center justify-between bg-neutral-50/50 dark:bg-neutral-900/50">
@@ -58,7 +62,7 @@ export const RenameModal: React.FC<RenameModalProps> = ({
               <p className="text-xs text-neutral-500">Altere o nome visível no Google Drive</p>
             </div>
           </div>
-          <button onClick={onClose} disabled={loading} className="p-2 text-neutral-400 hover:text-neutral-700 dark:hover:text-white rounded-xl transition-colors">
+          <button aria-label="Fechar janela" onClick={onClose} disabled={loading} className="p-2 text-neutral-400 hover:text-neutral-700 dark:hover:text-white rounded-xl transition-colors">
             <X size={20} />
           </button>
         </div>
@@ -66,7 +70,7 @@ export const RenameModal: React.FC<RenameModalProps> = ({
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           <div>
-            <label className="block text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider mb-1.5">
+            <label htmlFor="rename-file" className="block text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider mb-1.5">
               Novo Nome do Arquivo:
             </label>
             <input 
@@ -74,7 +78,7 @@ export const RenameModal: React.FC<RenameModalProps> = ({
               value={newName} 
               onChange={(e) => setNewName(e.target.value)}
               className="w-full border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 dark:text-white rounded-xl px-3.5 py-2.5 text-xs font-semibold focus:ring-2 focus:ring-univer-blue outline-none transition-all"
-              autoFocus
+              id="rename-file" data-initial-focus
             />
           </div>
 

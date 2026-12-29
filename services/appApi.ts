@@ -15,7 +15,7 @@ function waitForReadRetry(signal: AbortSignal): Promise<void> {
 
 /** Same-origin metadata only. Never send file bytes or Google credentials here. */
 export async function appApi<T>(path: '/api/session' | '/api/media', body?: object,
-  options: {signal?: AbortSignal; method?: 'GET' | 'POST' | 'DELETE'; fetcher?: typeof fetch; cursor?: string} = {}): Promise<T> {
+  options: {signal?: AbortSignal; method?: 'GET' | 'POST' | 'DELETE'; fetcher?: typeof fetch; cursor?: string; pageVersion?: string} = {}): Promise<T> {
   const controller = new AbortController();
   const abort = () => controller.abort(options.signal?.reason);
   options.signal?.throwIfAborted();
@@ -31,7 +31,8 @@ export async function appApi<T>(path: '/api/session' | '/api/media', body?: obje
         response = await (options.fetcher || fetch)(options.cursor ? `${path}?cursor=${encodeURIComponent(options.cursor)}` : path, {
           method, credentials: 'same-origin', cache: 'no-store',
           redirect: 'error', signal: controller.signal,
-          headers: {'Content-Type': 'application/json', 'X-Univer-Request': '1'},
+          headers: {'Content-Type': 'application/json', 'X-Univer-Request': '1',
+            ...(canRetry && options.pageVersion ? {'X-Univer-Page': options.pageVersion} : {})},
           ...(body ? {body: JSON.stringify(body)} : {}),
         });
       } catch (error) {
@@ -47,9 +48,10 @@ export async function appApi<T>(path: '/api/session' | '/api/media', body?: obje
         await waitForReadRetry(controller.signal);
         continue;
       }
+      // A session can end even when the response body is empty or not JSON.
+      if (response.status === 401 && typeof window !== 'undefined') window.dispatchEvent(new Event('univer-session-expired'));
       const value = await response.json();
       controller.signal.throwIfAborted();
-      if (response.status === 401 && typeof window !== 'undefined') window.dispatchEvent(new Event('univer-session-expired'));
       if (!response.ok || !value || typeof value !== 'object' || value.status === 'error') {
         throw new AppApiError(typeof value?.error === 'string' ? value.error : 'Não foi possível concluir. Tente novamente.',response.status);
       }

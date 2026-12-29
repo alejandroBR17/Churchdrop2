@@ -68,14 +68,14 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="relative flex-1 min-w-0">
             <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-neutral-400" size={18}/>
             <input id="library-search" aria-label="Pesquisar arquivos" type="search" value={searchTerm} onChange={e=>setSearchTerm(e.target.value)} placeholder="Buscar arquivo ou evento" className="workspace-search w-full pl-11 pr-10 py-3 text-sm"/>
-            {searchTerm && <button onClick={()=>setSearchTerm('')} aria-label="Limpar busca" className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400"><X size={17}/></button>}
+            {searchTerm && <button onClick={()=>setSearchTerm('')} aria-label="Limpar busca" className="absolute right-0 grid size-11 place-items-center top-1/2 -translate-y-1/2 text-neutral-400"><X size={17}/></button>}
           </div>
           <div className="view-switch hidden sm:flex">
             <button onClick={()=>setViewMode('grid')} aria-pressed={viewMode==='grid'} title="Visualização em Grade"><Grid size={18}/></button>
             <button onClick={()=>setViewMode('list')} aria-pressed={viewMode==='list'} title="Visualização em Lista"><List size={18}/></button>
           </div>
           <button onClick={onOpenStats} className="icon-button hidden lg:flex" title="Estatísticas e Saúde do Servidor"><HardDrive size={18}/></button>
-          {onOpenHolyrics && <button onClick={onOpenHolyrics} className="secondary-button hidden md:flex" title="Formatador Holyrics / Projeção"><Sparkles size={17}/>Holyrics</button>}
+          {onOpenHolyrics && <button onClick={onOpenHolyrics} className="secondary-button hidden md:flex" title="Formatador Holyrics"><Sparkles size={17}/>Holyrics</button>}
         </div>
         {selectedCount>0 && <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-blue-600 dark:text-blue-300"><span>{selectedCount} de {totalCount} selecionados</span><button onClick={onClearSelection} className="underline underline-offset-4">Limpar seleção</button><p className="hidden md:block w-full text-[11px] font-normal text-neutral-500">Shift + clique marca ou desmarca um intervalo.</p></div>}
       </div>

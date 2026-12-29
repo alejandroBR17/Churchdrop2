@@ -61,7 +61,7 @@ function dispatch_(request) {
   switch (request.action) {
     case 'deviceCapabilities': return {version:1};
     case 'deviceAccess': return deviceAccess_(request);
-    case 'list': return list_(request.pageToken);
+    case 'list': return list_(request.pageToken, 250);
     case 'beginUpload': return beginUpload_(request);
     case 'publishUpload': return publishUpload_(request.id, request.confirmShare);
     case 'claimLoginAttempt': return claimLoginAttempt_();
@@ -164,16 +164,24 @@ function initializeStorage() {
   } finally { lock.releaseLock(); }
 }
 
-function list_(pageToken) {
+function list_(pageToken, pageSize) {
   var root = rootId_();
   var query = "'" + root + "' in parents and trashed = false and appProperties has { key='app' and value='" + APP_MARKER + "' } and appProperties has { key='kind' and value='media' }";
-  var url = DRIVE_ROOT + '?pageSize=100&orderBy=createdTime%20desc&q=' + encodeURIComponent(query) +
-    '&fields=' + encodeURIComponent('nextPageToken,files(' + DRIVE_FIELDS + ')');
+  // Keep retention previews at 100. A library page needs only display metadata.
+  var fields = pageSize
+    ? 'id,name,mimeType,size,appProperties,webContentLink,thumbnailLink,resourceKey'
+    : DRIVE_FIELDS;
+  var url = DRIVE_ROOT + '?pageSize=' + (pageSize || 100) + '&orderBy=createdTime%20desc&q=' + encodeURIComponent(query) +
+    '&fields=' + encodeURIComponent('nextPageToken,files(' + fields + ')');
   if (pageToken !== undefined && pageToken !== null) {
     if (typeof pageToken !== 'string' || pageToken.length > 2000) throw new Error('Invalid page');
     url += '&pageToken=' + encodeURIComponent(pageToken);
   }
-  var data = JSON.parse(driveRequest_(url, 'get').getContentText());
+  var raw = driveRequest_(url, 'get').getContentText();
+  // Leave room for the response envelope under the bridge's 1 MiB cap.
+  // A UTF-16 code unit needs at most three UTF-8 bytes. Retry only this read.
+  if (pageSize === 250 && raw.length > 300000) return list_(pageToken, 100);
+  var data = JSON.parse(raw);
   return {files: data.files || [], nextPageToken: data.nextPageToken || null};
 }
 

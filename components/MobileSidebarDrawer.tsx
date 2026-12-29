@@ -1,3 +1,5 @@
+import {useDialogFocus} from '../hooks/useDialogFocus';
+import {useDialogEscape} from '../hooks/useDialogEscape';
 import {Brand} from './Brand';
 import {useBodyScrollLock} from '../hooks/useBodyScrollLock';
 import React from 'react';
@@ -37,6 +39,15 @@ export const MobileSidebarDrawer: React.FC<MobileSidebarDrawerProps> = ({
   handleInstallClick,
 }) => {
   useBodyScrollLock(isOpen);
+  const dialogRef = useDialogFocus<HTMLDivElement>(isOpen);
+  useDialogEscape(isOpen, onClose);
+  React.useEffect(()=>{
+    if(!isOpen)return;
+    const desktop=window.matchMedia('(min-width:768px)');
+    const closeOnDesktop=()=>{if(desktop.matches)onClose()};
+    desktop.addEventListener('change',closeOnDesktop);
+    return ()=>desktop.removeEventListener('change',closeOnDesktop);
+  },[isOpen,onClose]);
   if (!isOpen) return null;
 
   return (
@@ -48,7 +59,7 @@ export const MobileSidebarDrawer: React.FC<MobileSidebarDrawerProps> = ({
       />
 
       {/* Drawer Content */}
-      <div role="dialog" aria-modal="true" aria-label="Menu principal" className="mobile-drawer relative w-full max-w-sm h-full bg-white dark:bg-neutral-900 shadow-2xl flex flex-col justify-between overflow-y-auto custom-scrollbar animate-in slide-in-from-right duration-200">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Menu principal" className="mobile-drawer relative w-full max-w-sm h-full bg-white dark:bg-neutral-900 shadow-2xl flex flex-col justify-between overflow-y-auto custom-scrollbar animate-in slide-in-from-right duration-200">
         
         {/* Drawer Header */}
         <div>

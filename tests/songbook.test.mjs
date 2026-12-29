@@ -152,3 +152,23 @@ test('a bank of pasted formats preserves all sung lines and produces at most two
   for(const block of songs[0].lyrics.split('\n\n'))assert.ok(block.split('\n').length<=2);
  }
 });
+
+const notice = 'Avisos\n\nPrimeira linha\nSegunda linha\nTerceira linha\nQuarta linha\nQuinta linha\n\nÚltimo aviso';
+test('slide sizes keep stanza boundaries and default to pairs', () => {
+  const blocks = linesPerSlide => prepareSongs(notice, {linesPerSlide}).songs[0].lyrics
+    .split('\n\n').map(block => block.split('\n').length);
+  assert.deepEqual(blocks(undefined), [2, 2, 1, 1]);
+  assert.deepEqual(blocks(3), [3, 2, 1]);
+  assert.deepEqual(blocks(4), [4, 1, 1]);
+  assert.deepEqual(blocks(0), [5, 1]);
+});
+
+test('review decisions apply to the right song when regrouping slides', () => {
+  const input = notice + '\n\n# Agenda\nAna Campos\n\nRecepção aberta';
+  for (const linesPerSlide of [0, 2, 3, 4]) {
+    const {songs} = prepareSongs(input, {linesPerSlide, overrides: {12: 'remove'}});
+    assert.equal(songs.length, 2);
+    assert.equal(songs[1].lyrics, 'Recepção aberta');
+    assert.ok(songs[0].lyrics.endsWith('Último aviso'));
+  }
+});

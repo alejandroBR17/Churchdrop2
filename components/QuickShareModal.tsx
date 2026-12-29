@@ -1,3 +1,4 @@
+import {useDialogFocus} from '../hooks/useDialogFocus';
 import {publicAppUrl} from '../services/publicAppUrl';
 import {useDialogEscape} from '../hooks/useDialogEscape';
 import {useBodyScrollLock} from '../hooks/useBodyScrollLock';
@@ -20,6 +21,7 @@ export const QuickShareModal: React.FC<QuickShareModalProps> = ({
   // Never pass Vercel share/protection tokens or session parameters to a QR service.
   const currentUrl = publicAppUrl(window.location.href);
   useBodyScrollLock(isOpen);
+  const dialogRef = useDialogFocus<HTMLDivElement>(isOpen);
   useDialogEscape(isOpen, onClose);
   useEffect(() => {if (isOpen) setCopied(false);}, [isOpen]);
   if (!isOpen) return null;
@@ -34,7 +36,7 @@ export const QuickShareModal: React.FC<QuickShareModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div role="dialog" aria-modal="true" aria-label="Abrir no celular" className="workspace-dialog relative w-full max-w-md bg-white dark:bg-neutral-900 rounded-3xl shadow-2xl border border-neutral-200/80 dark:border-neutral-800/80 overflow-hidden flex flex-col max-h-[90dvh] overflow-y-auto">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Abrir no celular" className="workspace-dialog relative w-full max-w-md bg-white dark:bg-neutral-900 rounded-3xl shadow-2xl border border-neutral-200/80 dark:border-neutral-800/80 overflow-hidden flex flex-col max-h-[90dvh] overflow-y-auto">
         
         {/* Header */}
         <div className="p-5 border-b border-neutral-100 dark:border-neutral-800/80 flex items-center justify-between bg-neutral-50/50 dark:bg-neutral-900/50">

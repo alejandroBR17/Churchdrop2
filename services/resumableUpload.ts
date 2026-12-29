@@ -12,6 +12,12 @@ export interface UploadOptions {
 
 export interface UploadedFile { id: string }
 
+export class UploadSessionExpired extends Error {
+  constructor() {
+    super('A sessão de envio expirou. Confira a biblioteca antes de reiniciar o arquivo do início.');
+  }
+}
+
 const BLOCK_SIZE = 256 * 1024;
 
 function validateSession(value: string): string {
@@ -124,7 +130,7 @@ export async function uploadResumable(
       return {id: result.id};
     }
     if (response!.status === 404 || response!.status === 410) {
-      throw new Error('A sessão de envio expirou. Inicie o envio novamente.');
+      throw new UploadSessionExpired();
     }
     if (response!.status !== 308) throw new Error('O Drive recusou o envio. Verifique o acesso e tente novamente.');
 

@@ -25,3 +25,5 @@ export interface ToastState {
 }
 
 export type ViewMode = 'grid' | 'list';
+
+export type ShowToast = (message: string, type: ToastState['type'], duration?: number) => void;

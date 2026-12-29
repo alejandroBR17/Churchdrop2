@@ -53,7 +53,7 @@ export function createAccessHandler({environment = process.env, drive = callDriv
     const headers = new Headers();
     try {
       if (!['GET', 'POST', 'DELETE'].includes(request.method)) return json({error: 'Método não permitido.'}, 405, headers);
-      if (environment.UNIVER_DRIVE_ENABLED !== 'true') return json({enabled: false, authenticated: false}, 200, headers);
+      if (environment.UNIVER_DRIVE_ENABLED !== 'true') return json({enabled: false, authenticated: false, ...(environment.isolated ? {isolated: true} : {})}, 200, headers);
       if (request.method === 'GET') {
         try {
           const session = await requireAccess(request, headers, {environment, now, drive});

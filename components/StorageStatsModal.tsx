@@ -1,3 +1,5 @@
+import {useDialogFocus} from '../hooks/useDialogFocus';
+import {useDialogEscape} from '../hooks/useDialogEscape';
 import {useBodyScrollLock} from '../hooks/useBodyScrollLock';
 import React, {useEffect, useRef, useState} from 'react';
 import { 
@@ -46,6 +48,8 @@ export const StorageStatsModal: React.FC<StorageStatsModalProps> = ({
     return () => {reviewRequest.current?.abort(); diagnosticRequest.current?.abort();};
   }, [isOpen]);
   useBodyScrollLock(isOpen);
+  const dialogRef = useDialogFocus<HTMLDivElement>(isOpen);
+  useDialogEscape(isOpen, onClose);
   if (!isOpen) return null;
 
   const testConnection = async () => {
@@ -88,7 +92,7 @@ export const StorageStatsModal: React.FC<StorageStatsModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div role="dialog" aria-modal="true" aria-label="Diagnóstico do Servidor" className="workspace-dialog relative w-full max-w-lg max-h-[90dvh] bg-white dark:bg-neutral-900 rounded-3xl shadow-2xl border border-neutral-200/80 dark:border-neutral-800/80 overflow-hidden flex flex-col">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Diagnóstico do Servidor" className="workspace-dialog relative w-full max-w-lg max-h-[90dvh] bg-white dark:bg-neutral-900 rounded-3xl shadow-2xl border border-neutral-200/80 dark:border-neutral-800/80 overflow-hidden flex flex-col">
         
         {/* Header */}
         <div className="p-5 border-b border-neutral-100 dark:border-neutral-800/80 flex items-center justify-between gap-3 shrink-0 bg-neutral-50/50 dark:bg-neutral-900/50">
@@ -101,7 +105,7 @@ export const StorageStatsModal: React.FC<StorageStatsModalProps> = ({
               <p className="text-xs text-neutral-500">Leitura do Drive e contagem da biblioteca carregada</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-2 text-neutral-400 hover:text-neutral-700 dark:hover:text-white rounded-xl transition-colors">
+          <button aria-label="Fechar janela" onClick={onClose} className="p-2 text-neutral-400 hover:text-neutral-700 dark:hover:text-white rounded-xl transition-colors">
             <X size={20} />
           </button>
         </div>

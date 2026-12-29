@@ -206,7 +206,7 @@ test('failed mutations preserve the snapshot; successful rename/trash update it 
   let fail = true;
   await withFetch(async (_path, init) => {
     if (init.method === 'GET') return json({files: [file]});
-    return fail ? json({error: 'Unavailable'}, 502) : json({status: 'success'});
+    return fail ? json({error: 'Unavailable'}, 502) : json({status: 'success', id: file.id, trashed: true});
   }, async () => {
     await fetchFilesFromScript();
     await assert.rejects(renameFileInScript(file.id, 'Novo.txt'));
@@ -286,4 +286,14 @@ test('upload reports acknowledged bytes separately from preparing and publishing
     assert.deepEqual(statuses.at(-1), {phase:'complete',confirmedBytes:size,totalBytes:size});
     assert.equal(statuses[0].phase, 'opening');
   });
+});
+
+test('trash requires a matching Drive acknowledgement before removing a file', async () => {
+  for (const reply of [{}, {id: 'different', trashed: true}, {id: file.id, trashed: false}]) {
+    await withFetch(async (_, init) => init.method === 'GET' ? json({files: [file]}) : json(reply), async () => {
+      await fetchFilesFromScript();
+      await assert.rejects(deleteFileFromScript(file.id), /não confirmada/);
+      assert.equal(getCachedFiles()[0].id, file.id);
+    });
+  }
 });

@@ -71,3 +71,48 @@ input[type=checkbox]{accent-color:#2563eb;width:16px;height:16px}
 
 }
 @layer components {@media(min-width:768px){.operator-strip{padding-left:280px}}}
+
+/* Library controls and keyboard navigation */
+:root { --muted:#52637a }
+.dark { --muted:#afbdd1 }
+html { scroll-padding-bottom:100px }
+.event-toggle::after { content:''; position:absolute; inset:0; border-radius:16px }
+.event-toggle:focus-visible { outline:none }
+.event-toggle:focus-visible::after { outline:3px solid var(--accent); outline-offset:2px }
+.dark .event-toggle:focus-visible::after { outline-color:#93c5fd }
+.event-heading .text-neutral-400,.event-heading .text-neutral-500,
+.media-card .text-neutral-400:not(:hover),.day-panel [role=status],
+.workspace-dialog .text-neutral-500:not(:hover) { color:var(--muted) }
+.day-panel label { flex-basis:240px }
+.day-actions button,.mobile-drawer button,.workspace-dialog summary { min-height:44px }
+.mobile-drawer button { min-width:44px }
+.mobile-dock button[aria-current=page] { color:#1d4ed8; background:#e5efff }
+.dark .mobile-dock button[aria-current=page] { color:#bfdbfe; background:#203960 }
+.mobile-dock button { font-size:11px; font-weight:600 }
+@media(max-width:767px) {
+  .workspace-header > div { padding-block:10px }
+  .workspace-header > div > div + div { margin-top:10px }
+  .operator-strip button { min-height:36px; font-size:11px }
+  .day-panel { padding:12px; gap:10px; margin-bottom:12px }
+  .day-panel label { flex-basis:100% }
+  .day-panel select { font-size:16px; font-weight:500 }
+  .day-actions { width:100% }
+  .day-actions button { flex:1 1 0; padding:6px; line-height:1.25 }
+  .category-tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin-bottom:14px; padding:0; overflow:visible }
+  .category-tabs button { min-height:44px; padding:5px 2px; overflow-wrap:anywhere }
+  .category-tabs button[aria-pressed=true] { background:#1d4ed8; color:white }
+  .dark .category-tabs button[aria-pressed=true] { background:#bfdbfe; color:#122957 }
+  .library-intro h1 { font-size:20px }
+  .library-intro { margin-bottom:12px }
+  .workspace-dialog button:not(.icon-button),.workspace-dialog .icon-button { min-height:44px; min-width:44px }
+}
+@media(max-width:374px) {
+  .operator-strip { padding-inline:10px }
+  .operator-strip > div { gap:4px }
+  .operator-strip button { gap:3px; padding-inline:4px }
+}
+
+@media(max-height:500px) {
+  .workspace-header { position:static }
+  html { scroll-padding-top:12px }
+}

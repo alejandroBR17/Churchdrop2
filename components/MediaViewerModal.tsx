@@ -1,3 +1,5 @@
+import {useDialogFocus} from '../hooks/useDialogFocus';
+import {fetchTextContent} from '../services/churchService';
 import {MediaPlayback} from './MediaPlayback';
 import {PdfPreview} from './PdfPreview';
 import {useDialogEscape} from '../hooks/useDialogEscape';
@@ -39,17 +41,9 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
   // Image Zoom & Rotate Controls
   const [zoom, setZoom] = useState(1);
   const [rotation, setRotation] = useState(0);
-  const [copiedText, setCopiedText] = useState(false);
   // Swipe Gestures for Mobile
-  const [touchStartX, setTouchStartX] = useState(0);
-  const [touchEndX, setTouchEndX] = useState(0);
+  const swipe = React.useRef<{x:number;y:number}|null>(null);
 
-  useEffect(() => {
-    if (!item) return;
-    // Reset state on media item change
-    setCopiedText(false);
-
-  }, [item?.id]);
   useEffect(() => {
     if(!item)return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -63,42 +57,34 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [item, hasNext, hasPrev, zoom, onClose, onNext, onPrev]);
-  useEffect(()=>{setZoom(1);setRotation(0);setTouchStartX(0);setTouchEndX(0);},[item?.id]);
+  useEffect(()=>{setZoom(1);setRotation(0);swipe.current=null;},[item?.id]);
   useBodyScrollLock(Boolean(item));
+  const dialogRef = useDialogFocus<HTMLDivElement>(Boolean(item));
   useDialogEscape(Boolean(item), onClose);
   if (!item) return null;
   const selectionTarget=item.type==='image'?'esta foto':'este arquivo';
 
-  const handleCopyText = async (content?: string) => {
-    if (!content) return;
-    try { await navigator.clipboard.writeText(content); }
-    catch {showToast("Não foi possível copiar o texto. Tente novamente.", "error");return;}
-    setCopiedText(true);
-    showToast('Texto copiado para a área de transferência!', 'success');
-    setTimeout(() => setCopiedText(false), 2000);
-  };
-
   const handleTouchStart = (e: React.TouchEvent) => {
-    if(['audio','video','pdf'].includes(item.type)||e.targetTouches.length!==1 || (item.type==='image'&&zoom>1)){setTouchStartX(0);setTouchEndX(0);return;}
-    setTouchEndX(0);setTouchStartX(e.targetTouches[0].clientX);
+    const point = e.touches[0];
+    swipe.current = e.touches.length === 1 && ['image','text'].includes(item.type) && zoom <= 1
+      && !(e.target as Element).closest('button, a, input, textarea')
+      ? {x:point.clientX,y:point.clientY} : null;
   };
 
-  const handleTouchMove = (e: React.TouchEvent) => {
-    if(['audio','video','pdf'].includes(item.type)||e.targetTouches.length!==1 || (item.type==='image'&&zoom>1)){setTouchStartX(0);setTouchEndX(0);return;}
-    setTouchEndX(e.targetTouches[0].clientX);
-  };
-
-  const handleTouchEnd = () => {
-    if (!touchStartX || !touchEndX || (item.type==='image'&&zoom>1)) return;
-    const diffX = touchStartX - touchEndX;
-    if (diffX > 50 && hasNext) onNext();
-    if (diffX < -50 && hasPrev) onPrev();
-    setTouchStartX(0);
-    setTouchEndX(0);
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    const start = swipe.current;
+    swipe.current = null;
+    const end = e.changedTouches[0];
+    if (!start || !end || e.touches.length || zoom > 1 || window.getSelection()?.toString()) return;
+    const dx = start.x - end.clientX;
+    const dy = start.y - end.clientY;
+    if (Math.abs(dx) <= 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    if (dx > 0 && hasNext) onNext();
+    if (dx < 0 && hasPrev) onPrev();
   };
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={`Visualizar ${item.name}`} className="media-viewer fixed inset-0 z-[100] flex flex-col bg-neutral-50/95 dark:bg-black/95 backdrop-blur-md animate-in fade-in duration-200">
+    <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={`Visualizar ${item.name}`} className="media-viewer fixed inset-0 z-[100] flex flex-col bg-neutral-50/95 dark:bg-black/95 backdrop-blur-md animate-in fade-in duration-200">
       
       {/* Top Bar Navigation */}
       <div className="relative shrink-0 z-20 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 p-3 bg-white dark:bg-black/80 text-neutral-900 dark:text-white">
@@ -179,7 +165,7 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
       <div 
         className="w-full flex-1 min-h-0 flex items-center justify-center p-2 sm:p-3 overflow-hidden relative"
         onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
+        onTouchCancel={()=>{swipe.current=null}}
         onTouchEnd={handleTouchEnd}
       >
         
@@ -196,24 +182,8 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
 
         {/* TEXT / ANOTAÇÃO VIEWER */}
         {item.type === 'text' && (
-          <div className="w-full max-w-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[80vh]">
-            <div className="p-4 bg-neutral-100 dark:bg-neutral-800/80 border-b border-neutral-200 dark:border-neutral-700/60 flex items-center justify-between">
-              <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400 font-bold text-sm">
-                <FileText size={18} />
-                <span>Conteúdo de Texto</span>
-              </div>
-              <button 
-                onClick={() => handleCopyText(item.textContent)}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition-colors"
-              >
-                {copiedText ? <Check size={14} /> : <Copy size={14} />}
-                <span>{copiedText ? 'Copiado!' : 'Copiar Texto'}</span>
-              </button>
-            </div>
-            <div className="p-6 overflow-y-auto font-mono text-sm text-neutral-800 dark:text-neutral-200 whitespace-pre-wrap leading-relaxed select-text">
-              {item.textContent || 'Carregando conteúdo do arquivo...'}
-            </div>
-          </div>
+          <TextPreview key={item.id} id={item.id} showToast={showToast} />
+
         )}
 
         {item.type === 'pdf' && <PdfPreview key={item.id} item={item} onDownload={onDownload}/>}
@@ -233,3 +203,64 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
     </div>
   );
 };
+
+
+// Each file owns its request, scroll position and clipboard feedback.
+function TextPreview({id, showToast}: {id: string; showToast: MediaViewerModalProps['showToast']}) {
+  const [content, setContent] = useState<string>();
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [copiedText, setCopiedText] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchTextContent(id, controller.signal).then(
+      text => { if (!controller.signal.aborted) setContent(text); },
+      () => { if (!controller.signal.aborted) setFailed(true); }
+    );
+    return () => controller.abort();
+  }, [id, attempt]);
+
+  useEffect(() => {
+    if (!copiedText) return;
+    const timer = setTimeout(() => setCopiedText(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copiedText]);
+
+  const handleCopyText = async (content?: string) => {
+    if (!content) return;
+    try { await navigator.clipboard.writeText(content); }
+    catch {showToast("Não foi possível copiar o texto. Tente novamente.", "error");return;}
+    setCopiedText(true);
+    showToast('Texto copiado para a área de transferência!', 'success');
+  };
+
+  return (
+    <div className="w-full max-w-2xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[80vh]">
+      <div className="p-4 bg-neutral-100 dark:bg-neutral-800/80 border-b border-neutral-200 dark:border-neutral-700/60 flex items-center justify-between">
+        <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400 font-bold text-sm">
+          <FileText size={18} />
+          <span>Conteúdo de Texto</span>
+        </div>
+        <button
+          disabled={!content} onClick={() => handleCopyText(content)}
+          className="flex items-center gap-1.5 disabled:opacity-50 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition-colors"
+        >
+          {copiedText ? <Check size={14} /> : <Copy size={14} />}
+          <span>{copiedText ? 'Copiado!' : 'Copiar Texto'}</span>
+        </button>
+      </div>
+      <div className="p-6 overflow-y-auto font-mono text-sm text-neutral-800 dark:text-neutral-200 whitespace-pre-wrap leading-relaxed select-text">
+        {failed ? (
+          <div role="alert">
+            Não foi possível abrir o texto.
+            <button className="secondary-button ml-2" onClick={() => {
+              setFailed(false);
+              setAttempt(previous => previous + 1);
+            }}>Tentar novamente</button>
+          </div>
+        ) : content === undefined ? 'Carregando conteúdo do arquivo...' : content || 'Arquivo de texto vazio.'}
+      </div>
+    </div>
+  );
+}

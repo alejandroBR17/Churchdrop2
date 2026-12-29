@@ -41,6 +41,7 @@ export async function deviceOperation(operation, request, options) {
   if (!data || typeof data !== 'object') throw new Error('Invalid device response');
   if(data.error)throw new HttpError(data.error==='limit'?429:data.error==='expired'?410:data.error==='conflict'?409:401,
     data.error==='limit'?'Limite de solicitações ou aparelhos atingido. Aguarde e tente novamente.':data.error==='expired'?'Este QR Code venceu. Gere outro.':data.error==='conflict'?'Este QR Code já foi utilizado. Gere outro.':'Este acesso foi encerrado ou não está disponível.');
+  if (operation.op === 'revoke' && data.revoked !== true) throw new Error('Device revocation not confirmed');
   return data;
 }
 export async function registerDevice(request, session, options) {

@@ -2,6 +2,7 @@ import test from 'node:test';import assert from 'node:assert/strict';import vm f
 import {readFileSync} from 'node:fs';import {createHmac,scryptSync} from 'node:crypto';
 import {sealData} from 'iron-session';
 import {DriveBridgeError} from '../server/driveBridge.mjs';
+import {deviceOperation} from '../server/deviceAccess.mjs';
 import {createAccessHandler} from '../server/access.mjs';import {requireAccess} from '../server/access.mjs';
 const source=readFileSync(new URL('../backend/drive/Code.gs',import.meta.url),'utf8');
 const code='TestOnly!',salt=Buffer.alloc(16,9),origin='https://devices.example';
@@ -12,6 +13,15 @@ const options={environment,drive,now:()=>time},handler=createAccessHandler(optio
 function client(ua='Mozilla/5.0 Windows Chrome/120.0'){const jar=new Map();return {jar,async call(body,method='POST',extra={}){const request=new Request(origin+'/api/session',{method,headers:{origin,'content-type':'application/json','x-univer-request':'1','user-agent':ua,cookie:[...jar].map(([k,v])=>`${k}=${v}`).join('; '),...extra},...(body?{body:JSON.stringify(body)}:{})});const response=await handler(request);for(const c of response.headers.getSetCookie()){const [nameValue]=c.split(';'),index=nameValue.indexOf('=');if(/Max-Age=0/.test(c))jar.delete(nameValue.slice(0,index));else jar.set(nameValue.slice(0,index),nameValue.slice(index+1));}return {status:response.status,data:await response.json(),response}},async login(remember=true){const r=await this.call({code,remember});assert.equal(r.status,200);return r;}};}
 return {client,properties,calls,options,advance:ms=>time+=ms,ready:value=>ready=value,resetCache:()=>time+=61000};}
 const parts=url=>{const [id,token]=new URL(url).hash.split('=')[1].split('.');return {id,token}};
+
+test('device revocation needs explicit acknowledgement from the registry', async () => {
+  const request = new Request(origin + '/api/session');
+  const revoke = reply => deviceOperation({op: 'revoke'}, request, {environment, drive: async () => reply});
+  for (const reply of [{}, {revoked: false}, {revoked: 'true'}]) {
+    await assert.rejects(revoke(reply), /not confirmed/);
+  }
+  assert.deepEqual(await revoke({revoked: true}), {revoked: true});
+});
 
 test('QR requires authenticated explicit approval and requester cookie; raw QR never grants access',async()=>{
  const h=harness(),phone=h.client('Mozilla iPhone Safari/17'),pc=h.client(),attacker=h.client();await phone.login();

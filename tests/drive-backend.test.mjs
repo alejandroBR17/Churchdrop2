@@ -60,6 +60,21 @@ test('signed requests are accepted once and output never contains the owner toke
   assert.ok(!JSON.stringify(h.context.doPost(h.envelope({action: 'list'}))).includes('isolated-owner-token'));
 });
 
+test('library pages request 250 records and retry a large body at 100 with the same cursor', () => {
+  const h = harness((_url, _options, n) => n === 1
+    ? {files: [{name: 'x'.repeat(300001)}]}
+    : {files: [owned], nextPageToken: 'next'});
+  const result = h.post({action: 'list', pageToken: 'page/2+='});
+  assert.equal(result.data.nextPageToken, 'next');
+  const queries = h.calls.map(call => new URL(call.url).searchParams);
+  assert.deepEqual(queries.map(q => q.get('pageSize')), ['250', '100']);
+  for (const query of queries) {
+    assert.equal(query.get('pageToken'), 'page/2+=');
+    assert.match(query.get('fields'), /thumbnailLink,resourceKey/);
+    assert.doesNotMatch(query.get('fields'), /webViewLink|parents/);
+  }
+});
+
 test('rename, trash and preserve reject files outside the app folder or without ownership markers', () => {
   for (const foreign of [{...owned, parents: ['other-root']}, {...owned, appProperties: {}},
     {...owned, appProperties: {...owned.appProperties, kind: 'root'}}, {...owned, trashed: true}]) {

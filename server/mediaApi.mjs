@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {callDrive} from './driveBridge.mjs';
 import {requireAccess} from './access.mjs';
 import {HttpError, json, sameOriginWrite, readJson, errorResponse} from './http.mjs';
@@ -43,13 +44,18 @@ export function createMediaHandler({environment = process.env, drive = callDrive
         if (cursor && cursor.length > 2000) throw new HttpError(400, 'Página inválida.');
         const result = await drive({action: 'list', ...(cursor ? {pageToken: cursor} : {})}, {environment, signal: request.signal});
         if (!Array.isArray(result.files)) throw new Error('Invalid list');
-        return json({status: 'success', files: result.files.filter(file => file.appProperties?.sharing === 'link').map(fileDto),
+        const page = {files: result.files.filter(file => file.appProperties?.sharing === 'link').map(fileDto),
           pendingUploads: result.files.filter(file => file.appProperties?.sharing === 'pending').map(file => ({
             id: id(file.id), name: name(file.name),
             complete: Number.isSafeInteger(Number(file.appProperties.expectedSize)) && Number(file.appProperties.expectedSize) > 0 &&
               String(file.size) === String(file.appProperties.expectedSize),
-          })),
-          nextPageToken: result.nextPageToken || null}, 200, headers);
+          }))};
+        // Always authorize and read Drive first. Compare only the visible payload,
+        // since a fresh cursor can accompany an otherwise identical page.
+        const version = createHash('sha256').update(JSON.stringify(page)).digest('hex');
+        const unchanged = request.headers.get('x-univer-page') === version;
+        return json({status: 'success', version, nextPageToken: result.nextPageToken || null,
+          ...(unchanged ? {unchanged: true} : page)}, 200, headers);
       }
       if (request.method !== 'POST') return json({error: 'Método não permitido.'}, 405, headers);
       sameOriginWrite(request);

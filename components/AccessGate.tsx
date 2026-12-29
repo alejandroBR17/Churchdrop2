@@ -10,8 +10,8 @@ import {clearOperatorData} from '../services/churchService';
 import {clearAccessLink, hasAccessLink, usePendingAccessLink} from '../services/accessLink';
 import {PersonalAccessModal} from './PersonalAccessModal';
 
-type Session = {enabled: boolean; authenticated: boolean; remembered?: boolean; expiresAt?: number; deviceAccess?:boolean};
-type AccessResult = {success?: boolean; remembered?: boolean; expiresAt?: number; deviceAccess?:boolean};
+type Session = {isolated?: boolean; enabled: boolean; authenticated: boolean; remembered?: boolean; expiresAt?: number; deviceAccess?:boolean};
+type AccessResult = {isolated?: boolean; success?: boolean; remembered?: boolean; expiresAt?: number; deviceAccess?:boolean};
 function rememberPreference() {try {return localStorage.getItem('univer-remember-device') === '1';} catch {return false;}}
 function savePreference(remember:boolean) {try {localStorage.setItem('univer-remember-device', remember?'1':'0');} catch { /* A blocked preference must not break access. */ }}
 export function AccessGate({children}: {children: React.ReactNode}) {
@@ -32,6 +32,29 @@ export function AccessGate({children}: {children: React.ReactNode}) {
   const pairAuthorized=(result:PairState)=>{savePreference(result.remembered===true);setSessionInfo({...result,deviceAccess:true});setDeviceAccess(true);setState('open');setCode('');closePair();};
   useEffect(()=>{const changed=()=>{const link=pairLinkFromHash();if(link){setPairMode(null);setPairLink(link);}};window.addEventListener('hashchange',changed);return()=>window.removeEventListener('hashchange',changed);},[]);
   const checking = useRef<AbortController>();
+  const channel = useRef<BroadcastChannel>();
+  const [expiring, setExpiring] = useState(false);
+  function lock(message: string, signedOut = false) {
+    checking.current?.abort();
+    clearOperatorData();
+    clearAccessLink();
+    closePair();
+    setShowLink(false);
+    setShowDevices(false);
+    setCode('');
+    setSessionInfo({});
+    setNotice('');
+    setError(message);
+    setState('locked');
+    if (signedOut) {
+      savePreference(false);
+      setRemember(false);
+    }
+  }
+  function signedOut() {
+    lock('', true);
+    channel.current?.postMessage('signed-out');
+  }
   async function check() {
     checking.current?.abort(); const controller = new AbortController(); checking.current = controller;
     setState('checking'); setError('');
@@ -53,10 +76,49 @@ export function AccessGate({children}: {children: React.ReactNode}) {
   }
   useEffect(() => {
     clearOperatorData(); void check();
-    const expired = () => {clearOperatorData(); setShowLink(false);setShowDevices(false);setPairMode(null);setCode(''); setState('locked'); setError('Sua sessão terminou. Entre novamente.');};
+    const expired = () => lock('Sua sessão terminou. Entre novamente.');
+    try {
+      const bus = new BroadcastChannel('univer-session');
+      channel.current = bus;
+      bus.onmessage = event => {
+        if (event.data === 'signed-out') lock('Você saiu em outra aba deste navegador.', true);
+      };
+    } catch { /* Without cross-tab messaging each tab still enforces its own deadline. */ }
     window.addEventListener('univer-session-expired', expired);
-    return () => {checking.current?.abort(); window.removeEventListener('univer-session-expired', expired);};
+    return () => {
+      checking.current?.abort();
+      channel.current?.close();
+      channel.current = undefined;
+      window.removeEventListener('univer-session-expired', expired);
+    };
   }, []);
+  // Library refresh pauses while a viewer or editor is open. Observe the
+  // session deadline separately, including when a suspended tab resumes.
+  useEffect(() => {
+    setExpiring(false);
+    const end = sessionInfo.expiresAt;
+    if (state !== 'open' || !end || !Number.isSafeInteger(end)) return;
+    let timer: number;
+    const checkTime = () => {
+      window.clearTimeout(timer);
+      const left = end - Date.now();
+      if (left <= 0) {
+        lock('Sua sessão terminou. Entre novamente.');
+        return;
+      }
+      const warning = 5 * 60_000;
+      setExpiring(left <= warning);
+      timer = window.setTimeout(checkTime, left <= warning ? left : left - warning);
+    };
+    checkTime();
+    document.addEventListener('visibilitychange', checkTime);
+    window.addEventListener('pageshow', checkTime);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', checkTime);
+      window.removeEventListener('pageshow', checkTime);
+    };
+  }, [state, sessionInfo.expiresAt]);
   async function enter(event: React.FormEvent) {
     event.preventDefault(); setBusy(true); setError('');
     try {
@@ -75,17 +137,25 @@ export function AccessGate({children}: {children: React.ReactNode}) {
       const result = await appApi<AccessResult>('/api/session', {action:'remember',remember:true});
       if (result.success !== true || result.remembered !== true) throw new Error('Não foi possível salvar o acesso.');
       savePreference(true); setRemember(true); setSessionInfo(result);
-      setNotice('Acesso salvo por 7 dias neste aparelho.');
+      setNotice('Acesso salvo neste aparelho até a data indicada.');
     } catch {setError('Não foi possível lembrar o aparelho. Confira a conexão e tente novamente.');}
     finally {setBusy(false);setRemembering(false);}
   }
   async function leave() {
     setBusy(true); setError('');
-    try { await appApi('/api/session', undefined, {method: 'DELETE'}); clearOperatorData(); clearAccessLink();setShowLink(false);setShowDevices(false);savePreference(false); setRemember(false); setSessionInfo({}); setNotice(''); setState('locked'); }
+    try {
+      const result = await appApi<AccessResult>('/api/session', undefined, {method: 'DELETE'});
+      if (result.success !== true) throw new Error('Saída não confirmada.');
+      signedOut();
+    }
     catch {setError('Não foi possível encerrar a sessão. Tente novamente antes de devolver o aparelho.');}
     finally {setBusy(false);}
   }
   if (state === 'open') return <>
+    {expiring && <p role="alert" className="fixed inset-x-3 top-2 z-[160] mx-auto flex max-w-lg items-center gap-3 rounded-xl bg-amber-100 p-3 text-sm text-amber-950 shadow-lg">
+      Sua sessão termina em até 5 minutos. Salve o que estiver editando.
+      <button type="button" className="font-bold underline" onClick={() => setExpiring(false)}>Fechar</button>
+    </p>}
     <div className="operator-strip px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
       <span className="flex items-center gap-2"><ShieldCheck size={16}/>{sessionInfo.remembered && sessionInfo.expiresAt ? `Conectado até ${new Date(sessionInfo.expiresAt).toLocaleDateString('pt-BR')}` : 'Acesso de operador'}</span>
       <div className="flex flex-wrap items-center gap-2">
@@ -99,14 +169,14 @@ export function AccessGate({children}: {children: React.ReactNode}) {
     {error && <p role="alert" className="bg-rose-50 text-rose-800 p-3 text-sm">{error}</p>}
     {children}
     {showLink&&<PersonalAccessModal onClose={()=>setShowLink(false)}/>}
-    {showDevices&&<ConnectedDevicesModal onClose={()=>setShowDevices(false)} onInvite={()=>{setShowDevices(false);setPairMode('invite');}} onRevoked={()=>{clearOperatorData();setShowDevices(false);void check();}}/>}
+    {showDevices&&<ConnectedDevicesModal onClose={()=>setShowDevices(false)} onInvite={()=>{setShowDevices(false);setPairMode('invite');}} onRevoked={signedOut}/>}
     {(pairMode||pairLink?.mode==='approve')&&<PairingModal key={pairMode||pairLink?.mode} mode={pairMode||'approve'} link={pairLink||undefined} onClose={closePair} onAuthorized={pairAuthorized}/>}
 
   </>;
   return <main className="access-page min-h-screen flex items-center justify-center p-5">
     <section className="access-card w-full max-w-md rounded-3xl border border-neutral-200 dark:border-neutral-800 p-6 sm:p-8 shadow-2xl">
       <Brand className="mb-7 h-auto w-64 max-w-full text-slate-900 dark:text-white"/>
-      <h1 className="text-2xl font-bold mb-3">{state === 'preparing' ? 'Preparando seu novo espaço' : 'Suas mídias, no lugar certo'}</h1>
+      <h1 className="text-2xl font-bold mb-3">{state === 'preparing' ? (sessionInfo.isolated ? 'Ambiente de teste isolado' : 'Preparando seu novo espaço') : 'Suas mídias, no lugar certo'}</h1>
       {pairLink?.mode==='approve'&&<p className="mb-4 rounded-xl bg-blue-50 p-3 text-sm text-blue-800 dark:bg-blue-950/30 dark:text-blue-200">Entre neste aparelho para conferir e autorizar a entrada solicitada.</p>}
       {state === 'checking' ? <p role="status" className="flex items-center gap-2 text-neutral-600 dark:text-neutral-400"><Loader2 size={18} className="animate-spin"/> Verificando acesso…</p> : state === 'locked' ? <form onSubmit={enter} className="space-y-5">
         {typeof window !== 'undefined' && window.location.hostname.endsWith('.vercel.app') && window.location.hostname !== 'churchdrop2.vercel.app' && <a href="https://churchdrop2.vercel.app/" className="block rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 p-3 text-sm text-blue-700 dark:text-blue-200">Usar o endereço fixo do app →<span className="mt-1 block text-xs text-neutral-600 dark:text-neutral-400">O acesso salvo em links de prévia não passa para outro endereço.</span></a>}
@@ -121,7 +191,7 @@ export function AccessGate({children}: {children: React.ReactNode}) {
         <button disabled={busy || code.length < 6 || code.length > 64} className="w-full rounded-xl bg-blue-600 text-white hover:bg-blue-500 px-4 py-3 font-semibold disabled:opacity-50">{busy ? 'Verificando…' : 'Entrar'}</button>
         {deviceAccess&&<button type="button" disabled={busy} onClick={()=>setPairMode('request')} className="secondary-button w-full">Entrar pelo celular · QR Code</button>}
       </form> : <>
-        <p className="text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">{state === 'preparing' ? 'Estamos conectando o acesso seguro e o novo armazenamento. Nenhum arquivo antigo será alterado.' : error}</p>
+        <p className="text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">{state === 'preparing' ? (sessionInfo.isolated ? 'Esta versão está sem armazenamento de teste. Os arquivos da biblioteca principal ficam fora desta prévia.' : 'Estamos conectando o acesso seguro e o novo armazenamento. Nenhum arquivo antigo será alterado.') : error}</p>
         <button onClick={check} className="mt-6 w-full rounded-xl bg-blue-600 text-white px-4 py-3 font-semibold">Verificar novamente</button>
         {state==='error'&&<button onClick={()=>{clearAccessLink();setError('');setState('locked');}} className="mt-3 w-full rounded-xl border border-neutral-300 dark:border-neutral-700 px-4 py-3 text-sm">Entrar com a senha</button>}
       </>}

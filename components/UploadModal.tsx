@@ -1,8 +1,11 @@
+import {useDialogFocus} from '../hooks/useDialogFocus';
+import {useDialogEscape} from '../hooks/useDialogEscape';
 import {duplicateWarnings,interruptedOutcome} from '../services/uploadReview';
 import type {UploadOutcome} from '../services/uploadReview';
 import {useBodyScrollLock} from '../hooks/useBodyScrollLock';
 import React, { useState, useEffect, useRef } from 'react';
 import {X, Upload, FileText, Loader2} from 'lucide-react';
+import {UploadSessionExpired} from '../services/resumableUpload';
 import {runUploadQueue} from '../services/uploadQueue';
 import compressionWorkerUrl from 'browser-image-compression/dist/browser-image-compression.js?url';
 import type {PendingUpload, UploadStatus} from '../services/churchService';
@@ -11,6 +14,14 @@ import {getCachedFiles, getPendingUploads, publishPendingUpload, getServiceName,
 function formatBytes(value: number) {
   if (value < 1024) return `${value} B`;
   return `${(value / (value < 1048576 ? 1024 : 1048576)).toLocaleString('pt-BR', {maximumFractionDigits: 1})} ${value < 1048576 ? 'KB' : 'MB'}`;
+}
+
+interface UploadReport {
+  file: File;
+  outcome: UploadOutcome;
+  expired?: boolean;
+  confirmedBytes?: number;
+  totalBytes?: number;
 }
 
 interface UploadModalProps {
@@ -27,13 +38,14 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   showToast
 }) => {
   const [files, setFiles] = useState<File[]>([]);
-  const [report,setReport]=useState<Array<{file:File;outcome:UploadOutcome;phase?:string;message?:string}>>([]);
+  const [report,setReport]=useState<UploadReport[]>([]);
   const [duplicateConsent,setDuplicateConsent]=useState(false);
   const [paused,setPaused]=useState(false);
   const [offline,setOffline]=useState(!navigator.onLine);
   const [library,setLibrary]=useState(getCachedFiles);
-  const warnings=duplicateWarnings(files,library);
-  const updateReport=(file:File,patch:{outcome?:UploadOutcome;phase?:string;message?:string})=>setReport(previous=>{
+  const warnings = React.useMemo(() => duplicateWarnings(files, library), [files, library]);
+  const needsRestart = report.some(item => item.expired && files.includes(item.file));
+  const updateReport=(file:File,patch:Partial<Omit<UploadReport, 'file'>>)=>setReport(previous=>{
     const old=previous.find(item=>item.file===file);
     return old?previous.map(item=>item.file===file?{...item,...patch}:item):[...previous,{file,outcome:'waiting',...patch}];
   });
@@ -55,11 +67,17 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   const [recovering, setRecovering] = useState<string | null>(null);
   const [recoveryError, setRecoveryError] = useState('');
   const request = useRef<AbortController>();
+  const resultPanel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!isUploading && (paused || uploadError || needsRestart)) {
+      resultPanel.current?.scrollIntoView({block: 'nearest'});
+    }
+  }, [isUploading, paused, uploadError, needsRestart]);
   const prepared = useRef(new WeakMap<File, File>());
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {if (!isOpen) request.current?.abort();}, [isOpen]);
   useEffect(() => {
-    if (isOpen) {setLibrary(getCachedFiles());setPendingUploads(getPendingUploads()); setRecoveryConsent(false); setRecoveryError('');}
+    if (isOpen) {setLibrary(getCachedFiles());setPendingUploads(getPendingUploads()); setRecoveryConsent(false); setShareByLink(false); setRecoveryError('');}
   }, [isOpen]);
 
 
@@ -70,14 +88,25 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     }
   }, [uploadDate, isCustomEvent]);
   useBodyScrollLock(isOpen);
+  const dialogRef = useDialogFocus<HTMLElement>(isOpen);
+  useDialogEscape(isOpen, ()=>{if(!isUploading && !recovering)onClose()});
   if (!isOpen) return null;
+
+  // Consent belongs to the reviewed selection, not the next files added to it.
+  const changeSelection = (update: React.SetStateAction<File[]>) => {
+    setFiles(update);
+    setUploadError('');
+    setDuplicateConsent(false);
+    setShareByLink(false);
+  };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (isUploading) return;
     if (e.target.files) {
       const selected = Array.from(e.target.files);
       if(!files.length&&report.every(item=>item.outcome==='complete'))setReport([]);
-      setFiles(prev => [...prev, ...selected]);setDuplicateConsent(false);e.target.value='';
+      if (selected.length) changeSelection(prev => [...prev, ...selected]);
+      e.target.value='';
     }
   };
 
@@ -88,13 +117,13 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     if (e.dataTransfer.files) {
       const dropped = Array.from(e.dataTransfer.files);
       if(!files.length&&report.every(item=>item.outcome==='complete'))setReport([]);
-      setFiles(prev => [...prev, ...dropped]);setDuplicateConsent(false);
+      if (dropped.length) changeSelection(prev => [...prev, ...dropped]);
     }
   };
 
   const removeFile = (index: number) => {
     const removed=files[index];setReport(previous=>previous.filter(item=>item.file!==removed||item.outcome==='complete'));
-    setFiles(prev => prev.filter((_, i) => i !== index));setDuplicateConsent(false);
+    changeSelection(prev => prev.filter((_, i) => i !== index));
   };
 
   const handleStartUpload = async () => {
@@ -121,8 +150,15 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     };
     const {completed, error} = await runUploadQueue(batch, async (original, index) => {
       let fileToUpload = prepared.current.get(original) || original;
-      let phase:string|undefined;
-      const update = (status:UploadStatus|null, compressing=false) => {if(status)phase=status.phase;updateReport(original,{phase});setActiveTransfers(previous=>({...previous,[index]:{name:original.name,status,compressing}}));};
+      let phase: string | undefined;
+      let progress: UploadStatus | undefined;
+      const update = (status: UploadStatus | null, compressing = false) => {
+        if (status) {
+          phase = status.phase;
+          progress = status;
+        }
+        setActiveTransfers(previous => ({...previous, [index]: {name: original.name, status, compressing}}));
+      };
       update(null);
       try {
         if (!prepared.current.has(original) && compressImages && /^image\/(?:jpeg|png|webp)$/.test(original.type) && original.size > 1024 * 1024) {
@@ -141,15 +177,23 @@ export const UploadModal: React.FC<UploadModalProps> = ({
         prepared.current.set(original,fileToUpload);
         update(null);
         await uploadFileToScript(fileToUpload,eventName,undefined,{signal:controller.signal,shareByLink,onStatus:status=>update(status)});
-        prepared.current.delete(original);setCompletedCount(count=>count+1);updateReport(original,{outcome:'complete',phase:'complete',message:undefined});
-      } catch(cause){updateReport(original,{outcome:interruptedOutcome(phase,controller.signal.aborted),phase,message:cause instanceof Error?cause.message:'Não foi possível concluir.'});throw cause;
+        prepared.current.delete(original);setCompletedCount(count=>count+1);updateReport(original,{outcome:'complete'});
+      } catch (cause) {
+        const expired = cause instanceof UploadSessionExpired;
+        updateReport(original, {
+          outcome: interruptedOutcome(phase, controller.signal.aborted),
+          expired,
+          confirmedBytes: !expired && phase === 'transferring' ? progress?.confirmedBytes : undefined,
+          totalBytes: progress?.totalBytes,
+        });
+        throw cause;
       } finally {
         setActiveTransfers(previous=>{const next={...previous};delete next[index];return next;});
       }
     },controller.signal);
     const remaining = new Set(batch.filter(file=>!completed.has(file)));
     const successCount = completed.size;
-    if(error && !controller.signal.aborted)setUploadError(error instanceof Error?error.message:'Falha no envio.');
+    if(error && !(error instanceof UploadSessionExpired) && !controller.signal.aborted)setUploadError(error instanceof Error?error.message:'Falha no envio.');
 
     setIsUploading(false);setPaused(controller.signal.aborted);
     setFiles([...remaining]);
@@ -176,7 +220,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 bg-black/60 backdrop-blur-sm">
-      <section role="dialog" aria-modal="true" aria-labelledby="upload-title" className="workspace-dialog w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden rounded-3xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 shadow-2xl">
+      <section ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="upload-title" className="workspace-dialog w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden rounded-3xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 shadow-2xl">
         <header className="flex items-center justify-between gap-3 p-5 border-b border-neutral-100 dark:border-neutral-800 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400"><Upload size={20}/></span>
@@ -210,7 +254,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
           </label>
 
           {files.length > 0 && <section aria-label="Arquivos selecionados" className="space-y-2">
-            <div className="flex items-center justify-between gap-2 text-xs text-neutral-500"><span>{files.length} selecionado(s)</span><button type="button" disabled={isUploading} onClick={()=>{setFiles([]);setReport(previous=>previous.filter(item=>item.outcome==='complete'));setDuplicateConsent(false);}} className="text-blue-600 dark:text-blue-400 disabled:opacity-40">Limpar lista</button></div>
+            <div className="flex items-center justify-between gap-2 text-xs text-neutral-500"><span>{files.length} selecionado(s)</span><button type="button" disabled={isUploading} onClick={()=>{changeSelection([]);setReport(previous=>previous.filter(item=>item.outcome==='complete'));}} className="text-blue-600 dark:text-blue-400 disabled:opacity-40">Limpar lista</button></div>
             {warnings.size>0&&<div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
               <p className="font-semibold">{warnings.size} possível(is) repetido(s)</p><p className="mt-1">Já há nomes iguais na biblioteca ou nesta seleção. Nome e tamanho não garantem conteúdo igual. Confira antes de continuar.</p>
               <label className="mt-3 flex items-start gap-2"><input type="checkbox" checked={duplicateConsent} onChange={e=>setDuplicateConsent(e.target.checked)} className="mt-0.5"/><span>Conferi e quero enviar também os possíveis repetidos.</span></label>
@@ -219,7 +263,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
               {files.map((file,index)=><li key={index} className="flex items-center gap-2 p-3 rounded-xl bg-neutral-100 dark:bg-neutral-800">
                 <FileText size={17} className="shrink-0 text-blue-500"/>
                 <div className="min-w-0 flex-1"><span className="block truncate text-xs font-medium" title={file.name}>{file.name}</span>{warnings.has(index)&&<span className="mt-1 block text-[11px] text-amber-700 dark:text-amber-300">{warnings.get(index)==='selection'?'Repetido nesta seleção':warnings.get(index)==='library-exact'?'Mesmo nome e tamanho na biblioteca':'Nome já existe na biblioteca'}</span>}</div>
-                <span className="shrink-0 text-[11px] text-neutral-500">{file.size < 1048576 ? `${Math.ceil(file.size/1024)} KB` : `${(file.size/1048576).toFixed(1)} MB`}</span>
+                <span className="shrink-0 text-[11px] text-neutral-500">{formatBytes(file.size)}</span>
                 <button type="button" aria-label={`Remover ${file.name}`} disabled={isUploading} onClick={()=>removeFile(index)} className="flex h-11 w-11 shrink-0 items-center justify-center text-neutral-500 disabled:opacity-40"><X size={15}/></button>
               </li>)}
             </ul>
@@ -256,11 +300,35 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             </div>)}
             <p className="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">Mantenha esta página aberta. Arquivos pequenos podem ser enviados em dupla; vídeos grandes usam a conexão um de cada vez.</p>
           </div>}
-          {!isUploading&&report.length>0&&<section aria-label="Resultado dos envios" className="space-y-3 rounded-2xl border border-neutral-200 p-3 dark:border-neutral-700">
+          {!isUploading&&report.length>0&&<section ref={resultPanel} aria-label="Resultado dos envios" className="space-y-3 rounded-2xl border border-neutral-200 p-3 dark:border-neutral-700">
             <h3 className="text-sm font-bold">{files.length?(paused?'Envio pausado':'Envio interrompido'):'Envio concluído'}</h3>
-            <p role="status" className="text-xs text-neutral-600 dark:text-neutral-300">{report.filter(item=>item.outcome==='complete').length} disponível(is) na biblioteca · {files.length} pendente(s) nesta janela</p>
-            <ul className="space-y-2">{report.map((item,index)=><li key={index} className="rounded-xl bg-neutral-50 p-3 dark:bg-neutral-800"><p className="break-words text-xs font-semibold">{item.file.name}</p><p className={`mt-1 text-xs ${item.outcome==='complete'?'text-emerald-700 dark:text-emerald-300':'text-neutral-600 dark:text-neutral-300'}`}>{item.outcome==='complete'?'Disponível na biblioteca':item.outcome==='publication-pending'?'Chegou ao Drive. Falta confirmar a publicação; retomar não envia o arquivo novamente.':item.outcome==='waiting'?'Ainda não começou':item.outcome==='paused'?'Transferência pausada; pode retomar nesta página.':'Não foi possível concluir; pode tentar novamente.'}</p></li>)}</ul>
-            {files.length>0&&<p className="text-xs text-neutral-500">Só os pendentes serão retomados. Você pode fechar esta janela e voltar; mantenha a página aberta para conservar os arquivos selecionados.</p>}
+            <p role="status" className="text-xs text-neutral-600 dark:text-neutral-300">Na biblioteca: {report.filter(item=>item.outcome==='complete').length} · Pendentes: {files.length}</p>
+            <ul className="space-y-2">
+              {report.map((item, index) => (
+                <li key={index} className="rounded-xl bg-neutral-50 p-3 dark:bg-neutral-800">
+                  <p className="break-words text-xs font-semibold">{item.file.name}</p>
+                  <p className={`mt-1 text-xs ${item.outcome === 'complete' ? 'text-emerald-700 dark:text-emerald-300' : 'text-neutral-600 dark:text-neutral-300'}`}>
+                    {item.expired ? 'A sessão de envio expirou. Confira a biblioteca antes de reiniciar este arquivo do zero.' :
+                      item.outcome === 'complete' ? 'Disponível na biblioteca' :
+                      item.outcome === 'publication-pending' ? 'Arquivo transferido. Falta confirmar a publicação. Retomar não envia o arquivo novamente.' :
+                      item.outcome === 'waiting' ? 'Ainda não começou' :
+                      item.outcome === 'paused' ? 'Transferência pausada.' : 'Não foi possível concluir. Tente novamente.'}
+                  </p>
+                  {!!item.confirmedBytes && !!item.totalBytes && (
+                    <div className="mt-2 space-y-1">
+                      <div className="flex justify-between gap-2 text-xs tabular-nums">
+                        <span>{formatBytes(item.confirmedBytes)} de {formatBytes(item.totalBytes)} confirmados</span>
+                        <strong>{Math.floor(100 * item.confirmedBytes / item.totalBytes)}%</strong>
+                      </div>
+                      <div className="h-1.5 overflow-hidden rounded-full bg-blue-100 dark:bg-blue-950">
+                        <div className="h-full rounded-full bg-blue-600" style={{width: `${100 * item.confirmedBytes / item.totalBytes}%`}}/>
+                      </div>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {files.length>0&&<p className="text-xs text-neutral-500">Mantenha esta aba aberta. Só os arquivos pendentes entrarão na próxima tentativa.</p>}
           </section>}
           {offline&&<p role="status" className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">Sem conexão. Os arquivos desta página continuam na fila; retome quando a internet voltar.</p>}
           {uploadError && <p role="alert" className="rounded-xl bg-rose-50 dark:bg-rose-950/30 p-3 text-xs leading-relaxed text-rose-700 dark:text-rose-300">{uploadError}</p>}
@@ -270,7 +338,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
           <button type="button" disabled={Boolean(recovering)} onClick={()=>isUploading ? request.current?.abort() : onClose()} className="px-4 py-3 text-xs font-semibold text-neutral-600 dark:text-neutral-300">{isUploading ? 'Pausar' : 'Fechar'}</button>
           <button type="button" onClick={handleStartUpload} disabled={isUploading || Boolean(recovering) || offline || !files.length || !shareByLink || warnings.size>0&&!duplicateConsent} className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 px-5 py-3 text-xs font-bold text-white disabled:opacity-40 disabled:cursor-not-allowed">
             {isUploading ? <Loader2 size={16} className="animate-spin"/> : <Upload size={16}/>}
-            {isUploading ? 'Enviando…' : report.length&&files.length ? `Retomar ${files.length} pendente(s)` : 'Enviar arquivos'}
+            {isUploading ? 'Enviando…' : needsRestart ? (files.length === 1 ? 'Reiniciar envio' : 'Tentar novamente') : report.length&&files.length ? (files.length === 1 ? 'Retomar envio' : `Retomar ${files.length} pendentes`) : 'Enviar arquivos'}
           </button>
         </footer>
       </section>
