@@ -284,7 +284,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
           <label className="flex items-start gap-3 text-xs leading-relaxed text-neutral-600 dark:text-neutral-300">
             <input type="checkbox" checked={shareByLink} disabled={isUploading} onChange={e=>setShareByLink(e.target.checked)} className="mt-0.5 shrink-0"/>
-            <span>Estes arquivos podem ser abertos e repassados por quem receber o link.</span>
+            <span>Simular o envio apenas nesta aba. Nada será publicado.</span>
           </label>
 
           </>}

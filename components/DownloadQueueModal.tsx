@@ -89,7 +89,7 @@ export function DownloadQueueModal({files,onClose,initialRequestedIds=[],autoSta
         <ul className="space-y-2">{files.map(file=><li key={file.id} className="rounded-xl border border-neutral-200 dark:border-neutral-700 p-3 space-y-2">
           <div className="flex items-center gap-3"><div className="min-w-0 flex-1"><p className="text-sm font-semibold break-words">{file.name}</p><p className="text-[11px] mt-1 text-neutral-500">{requested.has(file.id)?'Solicitado · confira os downloads do navegador':file.size || 'Pronto para solicitar'}</p></div><button disabled={running || offline} className="icon-button" aria-label={`Baixar ${file.name}`} onClick={()=>request(file)}><Download size={17}/></button></div>
           {errors[file.id] && <p role="alert" className="text-xs text-rose-500">{errors[file.id]}</p>}
-          {requested.has(file.id) && <a href={browserDownloadUrl(file.downloadUrl)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[11px] text-blue-600 dark:text-blue-400">Não iniciou? Verificar no Google<ExternalLink size={12}/></a>}
+          {requested.has(file.id) && <a href={browserDownloadUrl(file.downloadUrl)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[11px] text-blue-600 dark:text-blue-400">Abrir exemplo<ExternalLink size={12}/></a>}
         </li>)}</ul>
         <p className="text-[11px] leading-relaxed text-neutral-500">O app não consegue confirmar se o arquivo foi salvo. Arquivos grandes podem exigir uma confirmação do Google; nesse caso, use o link de verificação do arquivo.</p>
       </div>

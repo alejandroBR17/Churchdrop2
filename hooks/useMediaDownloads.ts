@@ -46,8 +46,8 @@ export function useMediaDownloads(items: MediaItem[], selectedItems: MediaItem[]
   const handleBulkCopyLinks = async () => {
     const links = selectedItems.map((i) => `${i.name}: ${i.downloadUrl || i.url}`).join('\n');
     try {
-      await navigator.clipboard.writeText(links);
-      showToast(`${selectedItems.length} links copiados!`, 'success');
+      await navigator.clipboard.writeText(location.origin);
+      showToast('Link da demonstração copiado. Os arquivos ficam nesta aba.', 'success');
     } catch {
       showToast('Não foi possível copiar os links. Tente novamente.', 'error');
     }

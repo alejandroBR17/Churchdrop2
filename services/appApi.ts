@@ -1,3 +1,4 @@
+import {demoActive,localRequest} from './demo.ts';
 export class AppApiError extends Error {
   status:number;
   constructor(message:string,status:number){super(message);this.name='AppApiError';this.status=status;}
@@ -16,6 +17,7 @@ function waitForReadRetry(signal: AbortSignal): Promise<void> {
 /** Same-origin metadata only. Never send file bytes or Google credentials here. */
 export async function appApi<T>(path: '/api/session' | '/api/media', body?: object,
   options: {signal?: AbortSignal; method?: 'GET' | 'POST' | 'DELETE'; fetcher?: typeof fetch; cursor?: string; pageVersion?: string} = {}): Promise<T> {
+  if(demoActive){options.signal?.throwIfAborted();return localRequest(path,body) as T;}
   const controller = new AbortController();
   const abort = () => controller.abort(options.signal?.reason);
   options.signal?.throwIfAborted();

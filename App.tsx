@@ -306,8 +306,8 @@ export default function App() {
                               onDownload={(url) => handleDownload(url)}
                               onView={handleViewMedia}
                               onShare={(item) => {
-                                navigator.clipboard.writeText(item.downloadUrl || item.url);
-                                showToast('Link do arquivo copiado!', 'success');
+                                navigator.clipboard.writeText(window.location.origin);
+                                showToast('Link da demonstração copiado. Os arquivos ficam nesta aba.', 'success');
                               }}
                             />
                           ))}

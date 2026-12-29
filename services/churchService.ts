@@ -1,3 +1,4 @@
+import {demoActive,localUpload} from './demo.ts';
 import {mapDriveFiles, readDriveFiles} from './fileList.ts';
 import type {DriveFile} from './fileList.ts';
 import {uploadResumable, UploadSessionExpired} from './resumableUpload.ts';
@@ -88,6 +89,15 @@ export async function uploadFileToScript(file: File, eventName = getServiceName(
   options: {signal?: AbortSignal; shareByLink: boolean; onStatus?: (status: UploadStatus) => void} = {shareByLink: false}) {
   if (!options.shareByLink) throw new Error('Confirme que o material pode ser compartilhado por link.');
   options.signal?.throwIfAborted();
+  if(demoActive){
+    const entry=await localUpload(file,eventName,options.signal,n=>{
+      onProgress?.(n);
+      options.onStatus?.({phase:'transferring',confirmedBytes:Math.floor(file.size*n/100),totalBytes:file.size});
+    });
+    options.onStatus?.({phase:'complete',confirmedBytes:file.size,totalBytes:file.size});
+    invalidatePages();snapshot=[entry,...snapshot];
+    return {status:'success',file:entry};
+  }
   let current = uploads.get(file);
   const resume = Boolean(current);
   const status = (phase: UploadStatus['phase'], confirmedBytes = 0) => options.onStatus?.({phase, confirmedBytes, totalBytes: file.size});

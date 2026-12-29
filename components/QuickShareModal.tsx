@@ -19,7 +19,7 @@ export const QuickShareModal: React.FC<QuickShareModalProps> = ({
 }) => {
   const [copied, setCopied] = useState(false);
   // Never pass Vercel share/protection tokens or session parameters to a QR service.
-  const currentUrl = publicAppUrl(window.location.href);
+  const currentUrl = window.location.origin;
   useBodyScrollLock(isOpen);
   const dialogRef = useDialogFocus<HTMLDivElement>(isOpen);
   useDialogEscape(isOpen, onClose);

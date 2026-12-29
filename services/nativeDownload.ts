@@ -1,6 +1,8 @@
+import {localId} from './demo.ts';
 import {recordDownloadRequest,clearDownloadRequests} from './downloadRequests.ts';
 /** Browser-native downloads keep large video bytes out of JS memory and Vercel. */
 export function browserDownloadUrl(value: string): string {
+  if(localId(value))return value;
   let url: URL;
   try {url = new URL(value);} catch {throw new Error('O link de download não está disponível.');}
   const accepted = (url.hostname === 'drive.google.com' && url.pathname === '/uc') ||
@@ -18,6 +20,8 @@ export function clearNativeDownloads() {for(const cleanup of [...active]) cleanu
 /** Requests a download; browsers do not expose whether the user saved or cancelled it. */
 export function requestNativeDownload(value: string, name = 'Arquivo') {
   const url = browserDownloadUrl(value);
+  const id=localId(url);
+  if(id){const link=document.createElement('a');link.href=url;link.download=name;link.click();recordDownloadRequest(id);return;}
   const frame = document.createElement('iframe');
   frame.hidden = true;
   frame.name = `univer-download-${crypto.randomUUID()}`;

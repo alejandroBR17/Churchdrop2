@@ -1,3 +1,4 @@
+import {localId} from './demo.ts';
 import type { MediaItem } from '../types.ts';
 
 export interface DriveFile {
@@ -32,6 +33,7 @@ export function readDriveFiles(value: unknown): DriveFile[] | null {
 }
 
 function httpUrl(value: string | undefined): string {
+  if(value&&localId(value))return value;
   try {
     const url = new URL(value || '');
     return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : '';
