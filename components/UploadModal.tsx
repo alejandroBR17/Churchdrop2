@@ -20,6 +20,7 @@ interface UploadReport {
   file: File;
   outcome: UploadOutcome;
   expired?: boolean;
+  phase?: UploadStatus['phase'];
   confirmedBytes?: number;
   totalBytes?: number;
 }
@@ -61,6 +62,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   const [completedCount, setCompletedCount] = useState(0);
   const [isDragOver, setIsDragOver] = useState(false);
   const [shareByLink, setShareByLink] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [title, setTitle] = useState('');
+  const draftBytes = new Blob([draft]).size;
   const [uploadError, setUploadError] = useState('');
   const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
   const [recoveryConsent, setRecoveryConsent] = useState(false);
@@ -98,6 +102,17 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     setUploadError('');
     setDuplicateConsent(false);
     setShareByLink(false);
+  };
+
+  const addText = () => {
+    if (isUploading || !draft.trim() || draftBytes > 262144) return;
+    const name = title.trim().replace(/\.txt$/i, '').replace(/[\\/:*?"<>|]/g, '-') ||
+      'Texto ' + new Date().toLocaleString('pt-BR').replace(/[/,:]/g, '-');
+    const note = new window.File([draft], name + '.txt', {type:'text/plain'});
+    if (!files.length) setReport([]);
+    changeSelection(previous => [...previous, note]);
+    setDraft('');
+    setTitle('');
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -150,7 +165,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     };
     const {completed, error} = await runUploadQueue(batch, async (original, index) => {
       let fileToUpload = prepared.current.get(original) || original;
-      let phase: string | undefined;
+      let phase: UploadStatus['phase'] | undefined;
       let progress: UploadStatus | undefined;
       const update = (status: UploadStatus | null, compressing = false) => {
         if (status) {
@@ -182,7 +197,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
         const expired = cause instanceof UploadSessionExpired;
         updateReport(original, {
           outcome: interruptedOutcome(phase, controller.signal.aborted),
-          expired,
+          expired, phase,
           confirmedBytes: !expired && phase === 'transferring' ? progress?.confirmedBytes : undefined,
           totalBytes: progress?.totalBytes,
         });
@@ -250,8 +265,24 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             <input type="file" multiple disabled={isUploading} onChange={handleFileChange} aria-label="Escolher arquivos" className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"/>
             <Upload size={24} className="mx-auto text-blue-500 mb-2"/>
             <span className="block text-sm font-semibold">Escolher arquivos</span>
-            <span className="block mt-1 text-xs text-neutral-500">Fotos, vídeos, áudios ou documentos</span>
+            <span className="block mt-1 text-xs text-neutral-500">Fotos, vídeos, áudios ou documentos de até 2 GB por arquivo</span>
           </label>
+
+          <details className="rounded-2xl border border-neutral-200 dark:border-neutral-700" onToggle={e=>{
+            if (e.currentTarget.open) e.currentTarget.querySelector('textarea')?.focus();
+          }}>
+            <summary className="cursor-pointer p-3 text-sm font-semibold">Criar texto</summary>
+            <div className="space-y-3 px-3 pb-3">
+              <input aria-label="Título do texto" placeholder="Título opcional" maxLength={100} value={title} onChange={e=>setTitle(e.target.value)}
+                className="w-full rounded-xl bg-neutral-100 p-3 text-sm dark:bg-neutral-800"/>
+              <textarea aria-label="Conteúdo do texto" placeholder="Digite ou cole o texto para copiar em outro aparelho" rows={4}
+                className="block w-full rounded-xl bg-neutral-100 p-3 text-sm dark:bg-neutral-800" value={draft} onChange={e=>setDraft(e.target.value)}/>
+              {draftBytes > 262144 ? <p role="alert" className="text-xs">Divida o texto em partes de até 256 KB.</p> :
+                <p className="text-xs">Adicione o TXT à lista e confirme o envio para salvá-lo na biblioteca.</p>}
+              <button type="button" disabled={!draft.trim() || draftBytes > 262144} className="secondary-button disabled:opacity-50"
+                onClick={e=>{ addText(); const panel = e.currentTarget.closest('details'); if (panel) panel.open = false; }}>Adicionar texto à lista</button>
+            </div>
+          </details>
 
           {files.length > 0 && <section aria-label="Arquivos selecionados" className="space-y-2">
             <div className="flex items-center justify-between gap-2 text-xs text-neutral-500"><span>{files.length} selecionado(s)</span><button type="button" disabled={isUploading} onClick={()=>{changeSelection([]);setReport(previous=>previous.filter(item=>item.outcome==='complete'));}} className="text-blue-600 dark:text-blue-400 disabled:opacity-40">Limpar lista</button></div>
@@ -312,7 +343,10 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                       item.outcome === 'complete' ? 'Disponível na biblioteca' :
                       item.outcome === 'publication-pending' ? 'Arquivo transferido. Falta confirmar a publicação. Retomar não envia o arquivo novamente.' :
                       item.outcome === 'waiting' ? 'Ainda não começou' :
-                      item.outcome === 'paused' ? 'Transferência pausada.' : 'Não foi possível concluir. Tente novamente.'}
+                      item.outcome === 'paused' ? 'Transferência pausada.' :
+                      item.phase === 'opening' ? 'Não foi possível iniciar o envio. Nenhum dado deste arquivo foi transferido.' :
+                      item.phase === 'transferring' ? 'A transferência para o Drive foi interrompida. Retome para conferir o progresso salvo.' :
+                      'Não foi possível concluir. Tente novamente.'}
                   </p>
                   {!!item.confirmedBytes && !!item.totalBytes && (
                     <div className="mt-2 space-y-1">

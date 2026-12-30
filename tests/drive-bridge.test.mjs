@@ -75,6 +75,26 @@ test('interrupted write is not retried blindly and timeout/cancellation release 
 });
 
 
+test('only an explicit upload quota failure is translated to HTTP 507', async () => {
+  const {errorResponse} = await import('../server/http.mjs');
+  const fetcher = async () => Response.json({status:'error', code:'storageQuotaExceeded', message:secret});
+  await assert.rejects(callDrive({action:'beginUpload'}, {environment, fetcher}), error => {
+    assert.equal(errorResponse(error).status, 507);
+    return true;
+  });
+});
+
+test('diagnostics identify transfer and text failures without retaining file details', async () => {
+  const fetcher = async () => Response.json({status:'error'});
+  for (const action of ['beginUpload', 'publishUpload', 'getText', secret]) {
+    await assert.rejects(callDrive({action, name:secret}, {environment, fetcher}), error => {
+      assert.equal(error.operation, action === secret ? undefined : action);
+      assert.equal(JSON.stringify(error).includes(secret), false);
+      return true;
+    });
+  }
+});
+
 test('diagnostics distinguish upstream stages without retaining sensitive response content', async () => {
   for (const [fetcher, stage, status] of [
     [async () => {throw Error(secret);}, 'request', null],

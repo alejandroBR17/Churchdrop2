@@ -35,6 +35,16 @@ function harness(responder = () => ({})) {
   return {context, calls, properties, envelope, post: request => context.doPost(envelope(request))};
 }
 
+test('upload reports insufficient Drive storage without disclosing upstream details', () => {
+  for (const reason of ['storageQuotaExceeded', 'rateLimitExceeded']) {
+    const h = harness(() => ({code:403, body:{error:{message:secret, errors:[{reason}]}}}));
+    const result = h.post({action:'beginUpload', name:'video.mp4', size:1024, mimeType:'video/mp4', shareByLink:true, origin:'https://app.example'});
+    assert.equal(result.status, 'error');
+    assert.equal(result.code, reason === 'storageQuotaExceeded' ? reason : undefined);
+    assert(!JSON.stringify(result).includes(secret));
+  }
+});
+
 test('anonymous GET, unsigned/tampered/stale requests never reach Drive', () => {
   const h = harness();
   const valid = h.envelope({action: 'list'});

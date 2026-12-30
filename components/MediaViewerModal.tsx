@@ -182,8 +182,15 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
 
         {/* TEXT / ANOTAÇÃO VIEWER */}
         {item.type === 'text' && (
-          <TextPreview key={item.id} id={item.id} showToast={showToast} />
-
+          (item.sizeBytes ?? 0) > 256 * 1024 ? (
+            <section className="w-full max-w-lg rounded-2xl bg-white p-6 text-neutral-900 shadow-xl dark:bg-neutral-900 dark:text-white">
+              <h3 className="flex items-center gap-2 font-bold"><FileText size={18} />Conteúdo de Texto</h3>
+              <p className="my-4 text-sm">Este arquivo tem {item.size}. A prévia abre textos de até 256 KB. Baixe o arquivo para ler tudo.</p>
+              <button className="primary-button" onClick={() => onDownload(item.downloadUrl || item.url)}>
+                <Download size={16} />Baixar texto completo
+              </button>
+            </section>
+          ) : <TextPreview key={item.id} id={item.id} showToast={showToast} />
         )}
 
         {item.type === 'pdf' && <PdfPreview key={item.id} item={item} onDownload={onDownload}/>}

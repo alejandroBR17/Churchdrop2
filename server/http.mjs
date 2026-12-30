@@ -43,9 +43,12 @@ export function errorResponse(error, headers = new Headers()) {
     if (error.retryAfter) headers.set('Retry-After', String(error.retryAfter));
     return json({error: error.message}, error.status, headers);
   }
+  if (error instanceof DriveBridgeError && error.stage === 'storage-quota') {
+    return json({error: 'Falta espaço no Google Drive para este arquivo. Libere espaço antes de retomar ou escolha um arquivo menor.'}, 507, headers);
+  }
   // Record only fixed diagnostic fields, never errors, URLs, bodies or credentials.
   console.error('univer-request-failure', error instanceof DriveBridgeError
-    ? {category: 'drive', stage: error.stage, upstreamStatus: error.upstreamStatus ?? null}
+    ? {category: 'drive', operation: error.operation, stage: error.stage, upstreamStatus: error.upstreamStatus ?? null}
     : {category: 'internal'});
   return json({error: 'Não foi possível concluir agora. Tente novamente.'}, 502, headers);
 }

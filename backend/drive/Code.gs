@@ -17,6 +17,7 @@ function doPost(event) {
     var request = authenticate_(event);
     return json_({status: 'success', data: dispatch_(request)});
   } catch (error) {
+    if (error && error.message === 'storageQuotaExceeded') return json_({status: 'error', code: 'storageQuotaExceeded'});
     // Do not expose Drive responses, tokens, session URLs or exception stacks.
     return json_({status: 'error', message: 'Não foi possível concluir a solicitação.'});
   }
@@ -124,6 +125,12 @@ function driveRequest_(url, method, body, extraHeaders) {
   var options = {method: method, headers: headers, muteHttpExceptions: true, followRedirects: false};
   if (body !== undefined) { options.contentType = 'application/json'; options.payload = JSON.stringify(body); }
   var response = UrlFetchApp.fetch(url, options);
+  if (response.getResponseCode() === 403 && extraHeaders && extraHeaders['X-Upload-Content-Length']) {
+    var detail = JSON.parse(response.getContentText()).error;
+    if (detail && Array.isArray(detail.errors) && detail.errors.some(function (item) {
+      return item && item.reason === 'storageQuotaExceeded';
+    })) throw new Error('storageQuotaExceeded');
+  }
   if (response.getResponseCode() < 200 || response.getResponseCode() > 299) throw new Error('Drive request failed');
   return response;
 }

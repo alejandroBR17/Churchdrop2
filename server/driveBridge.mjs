@@ -92,11 +92,16 @@ export async function callDrive(request, {
     stage = 'response-json';
     const data = await readResponse(response, controller.signal);
     stage = 'response-contract';
+    if (request.action === 'beginUpload' && data?.status === 'error' && data.code === 'storageQuotaExceeded') {
+      stage = 'storage-quota';
+      throw new DriveBridgeError();
+    }
     if (!data || data.status !== 'success' || !data.data || typeof data.data !== 'object' || Array.isArray(data.data)) throw new DriveBridgeError();
     return data.data;
   } catch {
     signal?.throwIfAborted();
     const failure = new DriveBridgeError();
+    if (['beginUpload', 'publishUpload', 'getText'].includes(request.action)) failure.operation = request.action;
     failure.stage = controller.signal.aborted ? 'timeout' : stage;
     failure.upstreamStatus = upstreamStatus;
     throw failure;
