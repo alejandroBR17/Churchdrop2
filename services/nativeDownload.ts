@@ -15,9 +15,25 @@ export function browserDownloadUrl(value: string): string {
 const active = new Set<() => void>();
 export function clearNativeDownloads() {for(const cleanup of [...active]) cleanup();clearDownloadRequests();}
 
+// Large Drive responses may be a confirmation page instead of a file.
+// Use a visible tab only for a direct user gesture, never for a timer in a batch.
+export function needsVisibleDownload(sizeBytes?: number) {
+  return sizeBytes !== undefined && sizeBytes >= 100_000_000;
+}
+
 /** Requests a download; browsers do not expose whether the user saved or cancelled it. */
-export function requestNativeDownload(value: string, name = 'Arquivo') {
+export function requestNativeDownload(value: string, name = 'Arquivo', sizeBytes?: number) {
   const url = browserDownloadUrl(value);
+  if (needsVisibleDownload(sizeBytes)) {
+    const link = document.createElement('a');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.referrerPolicy = 'no-referrer';
+    try { document.body.appendChild(link); link.click(); } finally { link.remove(); }
+    recordDownloadRequest(new URL(url).searchParams.get('id')!);
+    return;
+  }
   const frame = document.createElement('iframe');
   frame.hidden = true;
   frame.name = `univer-download-${crypto.randomUUID()}`;

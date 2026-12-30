@@ -3,7 +3,7 @@ import {useDialogEscape} from '../hooks/useDialogEscape';
 import React, {useEffect, useRef, useState} from 'react';
 import {Download, X, ExternalLink, Pause, Files} from 'lucide-react';
 import type {MediaItem} from '../types';
-import {requestNativeDownload, browserDownloadUrl} from '../services/nativeDownload';
+import {needsVisibleDownload, requestNativeDownload, browserDownloadUrl} from '../services/nativeDownload';
 import {useBodyScrollLock} from '../hooks/useBodyScrollLock';
 
 export function DownloadQueueModal({files,onClose,initialRequestedIds=[],autoStart=false}:{files:MediaItem[];onClose:()=>void;initialRequestedIds?:string[];autoStart?:boolean}) {
@@ -37,7 +37,7 @@ export function DownloadQueueModal({files,onClose,initialRequestedIds=[],autoSta
   const request = (file:MediaItem) => {
     if (!navigator.onLine) { setOffline(true); pause(); return; }
     try {
-      requestNativeDownload(file.downloadUrl,file.name);
+      requestNativeDownload(file.downloadUrl,file.name,file.sizeBytes);
       setRequested(previous=>new Set(previous).add(file.id));
       setErrors(previous=>{const next={...previous};delete next[file.id];return next;});
     } catch(error) {setErrors(previous=>({...previous,[file.id]:error instanceof Error ? error.message : 'Não foi possível solicitar o arquivo.'}));}
@@ -47,7 +47,7 @@ export function DownloadQueueModal({files,onClose,initialRequestedIds=[],autoSta
     setPaused(false);
     runningRef.current=true;
     const run = ++epoch.current;setRunning(true);
-    const remaining=files.filter(file=>!requested.has(file.id));
+    const remaining=files.filter(file=>!requested.has(file.id) && !needsVisibleDownload(file.sizeBytes));
     if(initialDelay)await new Promise(resolve=>setTimeout(resolve,initialDelay));
     for(let i=0;i<remaining.length;i++) {
       if(epoch.current!==run)break;
@@ -65,8 +65,9 @@ export function DownloadQueueModal({files,onClose,initialRequestedIds=[],autoSta
     return()=>clearTimeout(timer);
   },[autoStart]);
 
-  const remainingCount = files.length - requested.size;
-  const next = files.find(file=>!requested.has(file.id));
+  const remainingCount = files.filter(file=>!requested.has(file.id) && !needsVisibleDownload(file.sizeBytes)).length;
+  const automatic = files.find(file=>!requested.has(file.id) && !needsVisibleDownload(file.sizeBytes));
+  const next = automatic ?? files.find(file=>!requested.has(file.id));
   const resumeLabel = remainingCount === 1 ? 'Retomar 1 pendente' : `Retomar ${remainingCount} pendentes`;
   return <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 bg-black/60 backdrop-blur-sm">
     <section ref={dialogRef} role="dialog" aria-modal="true" aria-label="Baixar arquivos separados" className="workspace-dialog max-w-lg w-full flex flex-col overflow-hidden text-neutral-900 dark:text-neutral-100">
@@ -86,6 +87,7 @@ export function DownloadQueueModal({files,onClose,initialRequestedIds=[],autoSta
       <div className="dialog-scroll min-h-0 overflow-y-auto p-5 space-y-4">
         <p className="text-xs leading-relaxed text-neutral-500">O navegador pode pedir permissão para vários downloads. Confira os arquivos salvos na lista de downloads.</p>
 
+        {files.some(file=>needsVisibleDownload(file.sizeBytes)) && <p className="text-xs font-semibold">Arquivos a partir de 100 MB abrem em outra aba. Baixe um por vez para conferir o aviso do Google.</p>}
         <ul className="space-y-2">{files.map(file=><li key={file.id} className="rounded-xl border border-neutral-200 dark:border-neutral-700 p-3 space-y-2">
           <div className="flex items-center gap-3"><div className="min-w-0 flex-1"><p className="text-sm font-semibold break-words">{file.name}</p><p className="text-[11px] mt-1 text-neutral-500">{requested.has(file.id)?'Solicitado · confira os downloads do navegador':file.size || 'Pronto para solicitar'}</p></div><button disabled={running || offline} className="icon-button" aria-label={`Baixar ${file.name}`} onClick={()=>request(file)}><Download size={17}/></button></div>
           {errors[file.id] && <p role="alert" className="text-xs text-rose-500">{errors[file.id]}</p>}
@@ -94,7 +96,7 @@ export function DownloadQueueModal({files,onClose,initialRequestedIds=[],autoSta
         <p className="text-[11px] leading-relaxed text-neutral-500">O app não consegue confirmar se o arquivo foi salvo. Arquivos grandes podem exigir uma confirmação do Google; nesse caso, use o link de verificação do arquivo.</p>
       </div>
       <footer className="p-4 border-t border-neutral-200 dark:border-neutral-800 flex flex-wrap justify-end gap-2 shrink-0">
-        {running ? <button className="secondary-button" onClick={pause}><Pause size={16}/>Pausar fila</button> : !next ? <button className="primary-button" onClick={onClose}>Fechar</button> : <><button className="secondary-button disabled:opacity-40" disabled={!next || offline} onClick={()=>{if(next)request(next);}}>Baixar próximo</button><button className="primary-button disabled:opacity-40" disabled={!next || offline} onClick={()=>{void requestAll();}}><Download size={16}/>{paused ? resumeLabel : 'Baixar todos separados'}</button></>}
+        {running ? <button className="secondary-button" onClick={pause}><Pause size={16}/>Pausar fila</button> : !next ? <button className="primary-button" onClick={onClose}>Fechar</button> : <><button className="secondary-button disabled:opacity-40" disabled={!next || offline} onClick={()=>{if(next)request(next);}}>{automatic ? 'Baixar próximo' : 'Abrir próximo no Google'}</button>{automatic && <button className="primary-button disabled:opacity-40" disabled={!next || offline} onClick={()=>{void requestAll();}}><Download size={16}/>{paused ? resumeLabel : (files.some(file=>needsVisibleDownload(file.sizeBytes)) ? 'Baixar menores de 100 MB' : 'Baixar todos separados')}</button>}</>}
       </footer>
     </section>
   </div>;
