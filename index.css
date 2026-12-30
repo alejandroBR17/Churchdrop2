@@ -70,7 +70,8 @@ input[type=checkbox]{accent-color:#2563eb;width:16px;height:16px}
 .toast-card{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
 
 }
-@layer components {@media(min-width:768px){.operator-strip{padding-left:280px}}}
+/* Keep the operator label clear of the fixed 16rem desktop sidebar. */
+@media(min-width:768px) { .operator-strip { padding-left:calc(16rem + 1.5rem) } }
 
 /* Library controls and keyboard navigation */
 :root { --muted:#52637a }
