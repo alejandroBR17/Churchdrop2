@@ -7,7 +7,7 @@ export async function runUploadQueue<T extends {size:number}>(
   let error:unknown;
   let failed=false;
   let index = 0;
-  const canStart = () => index < files.length && !failed && !signal?.aborted;
+  const canStart = () => index < files.length && !signal?.aborted;
   async function takeNext() {
     const current = index++;
     const file = files[current];

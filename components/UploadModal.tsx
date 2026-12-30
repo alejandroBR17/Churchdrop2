@@ -1,3 +1,4 @@
+import {AppApiError} from '../services/appApi';
 import {useDialogFocus} from '../hooks/useDialogFocus';
 import {useDialogEscape} from '../hooks/useDialogEscape';
 import {duplicateWarnings,interruptedOutcome} from '../services/uploadReview';
@@ -20,6 +21,7 @@ interface UploadReport {
   file: File;
   outcome: UploadOutcome;
   expired?: boolean;
+  quota?: boolean;
   phase?: UploadStatus['phase'];
   confirmedBytes?: number;
   totalBytes?: number;
@@ -74,7 +76,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   const resultPanel = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!isUploading && (paused || uploadError || needsRestart)) {
-      resultPanel.current?.scrollIntoView({block: 'nearest'});
+      resultPanel.current?.scrollIntoView({block: 'start'});
     }
   }, [isUploading, paused, uploadError, needsRestart]);
   const prepared = useRef(new WeakMap<File, File>());
@@ -197,7 +199,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
         const expired = cause instanceof UploadSessionExpired;
         updateReport(original, {
           outcome: interruptedOutcome(phase, controller.signal.aborted),
-          expired, phase,
+          expired, phase, quota: cause instanceof AppApiError && cause.status === 507,
           confirmedBytes: !expired && phase === 'transferring' ? progress?.confirmedBytes : undefined,
           totalBytes: progress?.totalBytes,
         });
@@ -208,7 +210,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     },controller.signal);
     const remaining = new Set(batch.filter(file=>!completed.has(file)));
     const successCount = completed.size;
-    if(error && !(error instanceof UploadSessionExpired) && !controller.signal.aborted)setUploadError(error instanceof Error?error.message:'Falha no envio.');
+    if(error && !(error instanceof UploadSessionExpired) && !controller.signal.aborted)setUploadError(error instanceof AppApiError && error.status === 507 ? 'Falta espaço no Google Drive. Confira os arquivos pendentes abaixo.' : error instanceof Error?error.message:'Falha no envio.');
 
     setIsUploading(false);setPaused(controller.signal.aborted);
     setFiles([...remaining]);
@@ -333,13 +335,15 @@ export const UploadModal: React.FC<UploadModalProps> = ({
           </div>}
           {!isUploading&&report.length>0&&<section ref={resultPanel} aria-label="Resultado dos envios" className="space-y-3 rounded-2xl border border-neutral-200 p-3 dark:border-neutral-700">
             <h3 className="text-sm font-bold">{files.length?(paused?'Envio pausado':'Envio interrompido'):'Envio concluído'}</h3>
+            {uploadError && <p role="alert" className="rounded-xl bg-rose-50 dark:bg-rose-950/30 p-3 text-xs leading-relaxed text-rose-700 dark:text-rose-300">{uploadError}</p>}
             <p role="status" className="text-xs text-neutral-600 dark:text-neutral-300">Na biblioteca: {report.filter(item=>item.outcome==='complete').length} · Pendentes: {files.length}</p>
             <ul className="space-y-2">
               {report.map((item, index) => (
                 <li key={index} className="rounded-xl bg-neutral-50 p-3 dark:bg-neutral-800">
                   <p className="break-words text-xs font-semibold">{item.file.name}</p>
                   <p className={`mt-1 text-xs ${item.outcome === 'complete' ? 'text-emerald-700 dark:text-emerald-300' : 'text-neutral-600 dark:text-neutral-300'}`}>
-                    {item.expired ? 'A sessão de envio expirou. Confira a biblioteca antes de reiniciar este arquivo do zero.' :
+                    {item.quota ? 'Falta espaço no Google Drive para este arquivo. Libere espaço antes de retomar ou escolha um arquivo menor.' :
+                      item.expired ? 'A sessão de envio expirou. Confira a biblioteca antes de reiniciar este arquivo do zero.' :
                       item.outcome === 'complete' ? 'Disponível na biblioteca' :
                       item.outcome === 'publication-pending' ? 'Arquivo transferido. Falta confirmar a publicação. Retomar não envia o arquivo novamente.' :
                       item.outcome === 'waiting' ? 'Ainda não começou' :
@@ -365,7 +369,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
             {files.length>0&&<p className="text-xs text-neutral-500">Mantenha esta aba aberta. Só os arquivos pendentes entrarão na próxima tentativa.</p>}
           </section>}
           {offline&&<p role="status" className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">Sem conexão. Os arquivos desta página continuam na fila; retome quando a internet voltar.</p>}
-          {uploadError && <p role="alert" className="rounded-xl bg-rose-50 dark:bg-rose-950/30 p-3 text-xs leading-relaxed text-rose-700 dark:text-rose-300">{uploadError}</p>}
+
         </div>
 
         <footer className="flex items-center justify-end gap-2 border-t border-neutral-100 dark:border-neutral-800 p-4 shrink-0">

@@ -36,12 +36,12 @@ test('large transfers never share the uplink, even when surrounded by small file
  assert.equal(maxActive,2);assert.equal(result.completed.size,4);
 });
 
-test('failure stops new uploads but preserves the successful in-flight sibling for retry accounting',async()=>{
- const files=[file('failed'),file('success'),file('not started')],started=[],gate=deferred(),error=new Error('Unavailable');
+test('a failed upload does not block remaining small files',async()=>{
+ const files=[file('failed'),file('success'),file('next')],started=[],gate=deferred(),error=new Error('Unavailable');
  const pending=runUploadQueue(files,async item=>{started.push(item.name);if(item===files[0])throw error;await gate.promise;});
  await Promise.resolve();gate.resolve();const result=await pending;
- assert.deepEqual(started,['failed','success']);assert.deepEqual([...result.completed],[files[1]]);assert.equal(result.error,error);
- const remaining=files.filter(item=>!result.completed.has(item));assert.deepEqual(remaining,[files[0],files[2]]);
+ assert.deepEqual(started,['failed','success','next']);assert.deepEqual([...result.completed],[files[1],files[2]]);assert.equal(result.error,error);
+ const remaining=files.filter(item=>!result.completed.has(item));assert.deepEqual(remaining,[files[0]]);
 });
 
 test('pause stops the queue and retains only acknowledged completions',async()=>{
@@ -50,4 +50,16 @@ test('pause stops the queue and retains only acknowledged completions',async()=>
  assert.deepEqual(started,['a','b']);assert.deepEqual([...result.completed],[files[0]]);
  const aborted=new AbortController();aborted.abort();let count=0;
  assert.equal((await runUploadQueue(files,async()=>count++,aborted.signal)).completed.size,0);assert.equal(count,0);
+});
+
+test('a rejected large video leaves only failed videos for retry',async()=>{
+ const files=['first','second','third'].map(name=>file(name,400*1024*1024));
+ const started=[];
+ const result=await runUploadQueue(files,async item=>{
+   started.push(item.name);
+   if(item!==files[1])throw new Error('quota');
+ });
+ assert.deepEqual(started,['first','second','third']);
+ assert.deepEqual([...result.completed],[files[1]]);
+ assert.deepEqual(files.filter(item=>!result.completed.has(item)),[files[0],files[2]]);
 });
