@@ -38,7 +38,16 @@ export function createMediaHandler({environment = process.env, drive = callDrive
   return async function handle(request) {
     const headers = new Headers();
     try {
-      await authorize(request, headers, {environment, drive});
+      try {
+        await authorize(request, headers, {environment, drive});
+      } catch (error) {
+        if (error instanceof HttpError && error.status === 401) {
+          headers.set('X-Univer-Access', 'denied');
+          console.warn('univer-access-denied', {method: request.method === 'POST' ? 'write' : 'read',
+            cookiePresent: /(?:^|;\s*)__Host-univer-session=/.test(request.headers.get('cookie') || '')});
+        }
+        throw error;
+      }
       if (request.method === 'GET') {
         const cursor = new URL(request.url).searchParams.get('cursor');
         if (cursor && cursor.length > 2000) throw new HttpError(400, 'Página inválida.');

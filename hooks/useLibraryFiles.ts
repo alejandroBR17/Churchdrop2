@@ -8,6 +8,7 @@ import {
   deleteFileFromScript,
   renameFileInScript,
   getCachedFiles,
+  getPendingUploads,
   setFilePreservation,
 } from '../services/churchService';
 
@@ -39,6 +40,7 @@ export function useLibraryFiles({
 }: LibraryContext) {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [readyToRecover, setReadyToRecover] = useState(0);
   const [listError, setListError] = useState('');
   const listRequest = useRef<AbortController | null>(null);
   const preservationRequest = useRef<AbortController | null>(null);
@@ -101,6 +103,7 @@ export function useLibraryFiles({
       const freshFiles = await fetchFilesFromScript(request.signal);
       if (listRequest.current !== request || request.signal.aborted) return;
       setListError('');
+      setReadyToRecover(getPendingUploads().filter(file => file.complete).length);
       if (reason === 'manual') showToast('Lista atualizada.', 'success', 2500);
       if (freshFiles === items) return true;
       const ids = new Set(freshFiles.map((file) => file.id));
@@ -220,6 +223,7 @@ export function useLibraryFiles({
   };
 
   return {
+    readyToRecover,
     isLoading,
     isRefreshing,
     listError,

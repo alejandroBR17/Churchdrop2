@@ -76,7 +76,11 @@ export function AccessGate({children}: {children: React.ReactNode}) {
   }
   useEffect(() => {
     clearOperatorData(); void check();
-    const expired = () => lock('Sua sessão terminou. Entre novamente.');
+    const expired = (event: Event) => {
+      const detail = (event as CustomEvent<{message:string; gateway:boolean}>).detail;
+      lock(detail?.message || 'Sua sessão terminou. Entre novamente.');
+      if (detail?.gateway) setState('error');
+    };
     try {
       const bus = new BroadcastChannel('univer-session');
       channel.current = bus;

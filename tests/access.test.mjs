@@ -215,3 +215,12 @@ test('password size and type are rejected before consuming login attempts, inclu
   }
   assert.equal(calls, 0);
 });
+
+test('a missing session is rejected before publication and the app marks its own denial',async()=>{
+  let calls=0;
+  const handler=createMediaHandler({environment,drive:async()=>{calls++;}});
+  const response=await handler(request('/api/media','POST',{action:'publishUpload',id:'test-file',confirmShare:true}));
+  assert.equal(response.status,401);
+  assert.equal(response.headers.get('X-Univer-Access'),'denied');
+  assert.equal(calls,0);
+});

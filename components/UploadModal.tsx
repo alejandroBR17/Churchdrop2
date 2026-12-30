@@ -196,6 +196,11 @@ export const UploadModal: React.FC<UploadModalProps> = ({
         await uploadFileToScript(fileToUpload,eventName,undefined,{signal:controller.signal,shareByLink,onStatus:status=>update(status)});
         prepared.current.delete(original);setCompletedCount(count=>count+1);updateReport(original,{outcome:'complete'});
       } catch (cause) {
+        if (cause instanceof AppApiError && cause.status === 401) {
+          // Stop all workers immediately, before React unmounts the private UI.
+          controller.abort();
+          throw cause;
+        }
         const expired = cause instanceof UploadSessionExpired;
         updateReport(original, {
           outcome: interruptedOutcome(phase, controller.signal.aborted),
@@ -248,7 +253,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
         <div className="dialog-scroll min-h-0 overflow-y-auto p-5 space-y-4">
           {!isUploading && <>
-          {pendingUploads.length > 0 && <details className="rounded-2xl border border-blue-200 dark:border-blue-900 bg-blue-50/50 dark:bg-blue-950/20">
+          {pendingUploads.length > 0 && <details open={pendingUploads.some(file=>file.complete)} className="rounded-2xl border border-blue-200 dark:border-blue-900 bg-blue-50/50 dark:bg-blue-950/20">
             <summary className="cursor-pointer p-3 text-sm font-semibold">Envios pendentes <span className="text-blue-600 dark:text-blue-400">({pendingUploads.length})</span></summary>
             <div className="p-3 pt-0 space-y-3">
               <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-300">Alguns arquivos chegaram ao Drive, mas ainda não estão na biblioteca. Não é preciso enviá-los novamente quando a transferência estiver completa.</p>

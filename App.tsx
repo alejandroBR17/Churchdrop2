@@ -58,7 +58,7 @@ export default function App() {
     handleSeparateDownloads, handleBulkCopyLinks,
   } = useMediaDownloads(items, selectedItems, showToast);
   const {
-    isLoading, isRefreshing, listError, loadingStage, loadFiles,
+    readyToRecover, isLoading, isRefreshing, listError, loadingStage, loadFiles,
     preservingId, handlePreservation, itemToRename, setItemToRename, handleConfirmRename,
     itemToDelete, setItemToDelete, isBulkDeleteConfirm, setIsBulkDeleteConfirm,
     isDeleting, handleConfirmDelete, interrupted, dismissReport,
@@ -192,6 +192,10 @@ export default function App() {
               {requestedDownloads.size>0 && <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs text-neutral-500"><span>Marcações de download nesta aba</span><button type="button" disabled={Boolean(downloadQueue)} onClick={clearDownloadRequests} aria-label="Limpar marcações de download" className="min-h-11 rounded-xl px-3 font-semibold text-blue-600 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950 disabled:opacity-40">Limpar marcações</button></div>}
             </div>
           </section>
+          {readyToRecover > 0 && !listError && <section aria-label="Recuperar envios" className="mb-3 flex flex-wrap items-center gap-3 rounded-2xl border border-blue-300 bg-blue-50 p-3 text-sm text-blue-950 dark:border-blue-700 dark:bg-blue-950 dark:text-blue-100">
+            <p className="min-w-0 flex-1">{readyToRecover === 1 ? 'Um arquivo já chegou ao Drive.' : `${readyToRecover} arquivos já chegaram ao Drive.`} Revise antes de compartilhar. Não precisa enviar de novo.</p>
+            <button className="secondary-button" type="button" onClick={() => setShowUploadModal(true)}>Revisar envios pendentes</button>
+          </section>}
           <CategoryTabs active={activeFilter} counts={counts} onChange={setActiveFilter} />
           {listError && <div role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
             <p className="min-w-0 flex-1">{listError}</p>

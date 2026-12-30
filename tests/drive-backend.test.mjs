@@ -224,3 +224,20 @@ test('text retrieval refuses pending, oversized and non-text files before readin
     assert.equal(h.calls.length, 1);
   }
 });
+
+test('existing root is preserved and a legacy library read cannot mutate files or permissions', () => {
+  const originals = Array.from({length:13}, (_,index) => ({
+    ...owned, id:'existing-'+index, mimeType:index<10?'image/jpeg':index<12?'video/mp4':'application/pdf',
+    webContentLink:'https://drive.google.com/uc?export=download&id=existing-'+index
+  }));
+  const h = harness(() => ({files: originals}));
+  const before = [...h.properties];
+  h.context.initializeStorage();
+  assert.equal(h.calls.length,0);
+  const listed = h.post({action:'list'});
+  assert.deepEqual(listed.data.files, originals);
+  assert.equal(h.calls.length,1);
+  assert.equal(h.calls[0].options.method,'get');
+  assert.ok(new URL(h.calls[0].url).searchParams.get('q').includes(root));
+  assert.deepEqual([...h.properties],before);
+});

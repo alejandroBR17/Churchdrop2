@@ -49,7 +49,19 @@ export async function appApi<T>(path: '/api/session' | '/api/media', body?: obje
         continue;
       }
       // A session can end even when the response body is empty or not JSON.
-      if (response.status === 401 && typeof window !== 'undefined') window.dispatchEvent(new Event('univer-session-expired'));
+      if (response.status === 401) {
+        const publication = path === '/api/media' && body && 'action' in body && body.action === 'publishUpload';
+        const gateway = response.headers.get('X-Univer-Access') !== 'denied' &&
+          /^text\/html/i.test(response.headers.get('content-type') || '');
+        const message = gateway
+          ? 'O acesso ao site foi interrompido. Reabra o link de acesso desta versão.'
+          : 'Sua sessão terminou. Entre novamente.';
+        const recovery = publication ? ' Confira os envios pendentes antes de reenviar o arquivo.' : '';
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('univer-session-expired', {detail: {message: message + recovery, gateway}}));
+        }
+        if (publication || gateway || !/^application\/json/i.test(response.headers.get('content-type') || '')) throw new AppApiError(message + recovery, 401);
+      }
       const value = await response.json();
       controller.signal.throwIfAborted();
       if (!response.ok || !value || typeof value !== 'object' || value.status === 'error') {
